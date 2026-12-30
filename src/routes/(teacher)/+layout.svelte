@@ -11,7 +11,8 @@
 		Bell,
 		LogOut,
 		Menu,
-		X
+		X,
+		MoreHorizontal
 	} from 'lucide-svelte';
 	import type { LayoutProps } from './$types';
 
@@ -29,6 +30,17 @@
 		{ href: '/notifications', label: 'Notifications', icon: Bell }
 	];
 
+	const bottomNavItems = [
+		{ href: '/dashboard', label: 'Home', icon: LayoutDashboard },
+		{ href: '/classrooms', label: 'Classes', icon: School },
+		{ href: '/curriculum', label: 'Map', icon: Network },
+		{ href: '/assessments', label: 'Assess', icon: ClipboardCheck }
+	];
+
+	const isMoreActive = $derived(
+		isActive('/problem-sets') || isActive('/interventions') || isActive('/notifications')
+	);
+
 	function isActive(href: string): boolean {
 		return page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
 	}
@@ -36,23 +48,43 @@
 	async function handleClassroomSwitch(event: Event) {
 		const id = (event.currentTarget as HTMLSelectElement).value;
 		selectedClassroomId = id;
+		mobileOpen = false;
 		if (id) {
 			await goto(`/classrooms/${id}`);
 		} else {
 			await goto('/dashboard');
 		}
 	}
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && mobileOpen) {
+			mobileOpen = false;
+		}
+	}
 </script>
 
+<svelte:window onkeydown={handleKeydown} />
+
 <div class="flex min-h-screen bg-[#F8F9FB] text-slate-900">
-	<!-- Sidebar -->
+	<!-- Mobile Backdrop -->
+	{#if mobileOpen}
+		<button
+			type="button"
+			class="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px] lg:hidden"
+			onclick={() => (mobileOpen = false)}
+			aria-label="Close navigation menu"
+		></button>
+	{/if}
+
+	<!-- Sidebar (Desktop static, Mobile slide-over drawer) -->
 	<aside
-		class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0 {mobileOpen
+		class="fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-slate-200 bg-white shadow-xl transition-transform duration-200 lg:static lg:z-auto lg:w-64 lg:translate-x-0 lg:shadow-none {mobileOpen
 			? 'translate-x-0'
 			: '-translate-x-full'}"
+		aria-label="Teacher workspace sidebar"
 	>
 		<div class="flex h-16 items-center justify-between border-b border-slate-100 px-5">
-			<a href="/dashboard" class="flex items-center gap-2.5">
+			<a href="/dashboard" onclick={() => (mobileOpen = false)} class="flex items-center gap-2.5">
 				<span
 					class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#4F46E5] font-mono text-xs font-semibold text-white"
 				>
@@ -92,15 +124,15 @@
 		</div>
 
 		<!-- Navigation -->
-		<nav class="flex-1 space-y-1 p-3" aria-label="Main navigation">
+		<nav class="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Main navigation">
 			{#each navItems as item (item.href)}
 				{@const Icon = item.icon}
+				{@const active = isActive(item.href)}
 				<a
 					href={item.href}
+					aria-current={active ? 'page' : undefined}
 					onclick={() => (mobileOpen = false)}
-					class="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition {isActive(
-						item.href
-					)
+					class="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition {active
 						? 'bg-indigo-50 text-[#4F46E5]'
 						: 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}"
 				>
@@ -142,26 +174,122 @@
 
 	<!-- Main Content -->
 	<div class="flex min-w-0 flex-1 flex-col">
-		<header class="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
-			<button
-				type="button"
-				class="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
-				onclick={() => (mobileOpen = true)}
-				aria-label="Open navigation"
-			>
-				<Menu class="h-5 w-5" />
-			</button>
-			<span class="text-sm font-semibold text-slate-900">EdTech AI Teacher</span>
-			<a href="/notifications" class="relative p-1.5 text-slate-600" aria-label="Notifications">
-				<Bell class="h-5 w-5" />
-				{#if data.unreadNotifications > 0}
-					<span class="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#DC2626]"></span>
-				{/if}
-			</a>
+		<!-- Sticky Mobile Top Header -->
+		<header
+			class="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-sm lg:hidden"
+		>
+			<div class="flex items-center gap-2">
+				<button
+					type="button"
+					class="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+					onclick={() => (mobileOpen = true)}
+					aria-label="Open navigation menu"
+				>
+					<Menu class="h-5 w-5" />
+				</button>
+				<a href="/dashboard" class="flex items-center gap-2">
+					<span
+						class="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#4F46E5] font-mono text-[11px] font-semibold text-white"
+					>
+						ET
+					</span>
+					<span class="text-sm font-semibold text-slate-900">Teacher</span>
+				</a>
+			</div>
+
+			<div class="flex items-center gap-1.5">
+				<select
+					aria-label="Quick classroom switcher"
+					value={selectedClassroomId}
+					onchange={handleClassroomSwitch}
+					class="max-w-[140px] truncate rounded-lg border-slate-200 bg-slate-50 py-1 pr-7 pl-2 text-xs font-medium text-slate-700 focus:border-[#4F46E5] focus:ring-[#4F46E5]"
+				>
+					<option value="">All Classes</option>
+					{#each data.classrooms as classroom (classroom.id)}
+						<option value={classroom.id}>{classroom.name}</option>
+					{/each}
+				</select>
+
+				<a
+					href="/notifications"
+					class="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+					aria-label="Notifications"
+				>
+					<Bell class="h-5 w-5" />
+					{#if data.unreadNotifications > 0}
+						<span
+							class="absolute top-1 right-1 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 font-mono text-[10px] font-semibold text-white"
+						>
+							{data.unreadNotifications > 9 ? '9+' : data.unreadNotifications}
+						</span>
+					{/if}
+				</a>
+			</div>
 		</header>
 
-		<main class="mx-auto w-full max-w-7xl flex-1 p-5 lg:p-8">
+		<main class="mx-auto w-full max-w-7xl flex-1 px-4 pt-4 pb-24 sm:px-6 lg:p-8">
 			{@render children()}
 		</main>
 	</div>
+
+	<!-- Mobile Bottom Navigation Bar -->
+	<nav
+		aria-label="Mobile bottom navigation"
+		class="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm lg:hidden"
+	>
+		<ul class="grid grid-cols-5">
+			{#each bottomNavItems as item (item.href)}
+				{@const Icon = item.icon}
+				{@const active = isActive(item.href)}
+				<li>
+					<a
+						href={item.href}
+						aria-current={active ? 'page' : undefined}
+						class="relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium transition {active
+							? 'text-[#4F46E5]'
+							: 'text-slate-500 hover:text-slate-900'}"
+					>
+						{#if active}
+							<span
+								class="absolute top-0 h-0.5 w-8 rounded-b-full bg-[#4F46E5]"
+								aria-hidden="true"
+							></span>
+						{/if}
+						<Icon class="h-5 w-5" />
+						<span class="truncate">{item.label}</span>
+					</a>
+				</li>
+			{/each}
+
+			<li>
+				<button
+					type="button"
+					onclick={() => (mobileOpen = !mobileOpen)}
+					aria-expanded={mobileOpen}
+					aria-label="More navigation options"
+					class="relative flex min-h-[56px] w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium transition {mobileOpen ||
+					isMoreActive
+						? 'text-[#4F46E5]'
+						: 'text-slate-500 hover:text-slate-900'}"
+				>
+					{#if mobileOpen || isMoreActive}
+						<span
+							class="absolute top-0 h-0.5 w-8 rounded-b-full bg-[#4F46E5]"
+							aria-hidden="true"
+						></span>
+					{/if}
+					<span class="relative">
+						<MoreHorizontal class="h-5 w-5" />
+						{#if data.unreadNotifications > 0}
+							<span
+								class="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-[#DC2626]"
+								aria-hidden="true"
+							></span>
+						{/if}
+					</span>
+					<span>More</span>
+				</button>
+			</li>
+		</ul>
+	</nav>
 </div>
