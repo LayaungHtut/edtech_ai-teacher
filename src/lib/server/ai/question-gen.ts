@@ -1,8 +1,11 @@
+import * as privateEnv from '$app/env/private';
 import {
 	aiGeneratedBatchSchema,
 	type aiGenerateQuestionsRequestSchema
 } from '#lib/schemas';
 import type { z } from 'zod';
+
+const env = privateEnv as Record<string, string | undefined>;
 
 export type AiGenerateRequest = z.infer<typeof aiGenerateQuestionsRequestSchema>;
 
@@ -57,7 +60,7 @@ function getProviderConfig(provider: string): {
 	extraHeaders: Record<string, string>;
 } {
 	if (provider === 'openrouter') {
-		const apiKey = process.env.OPENROUTER_API_KEY;
+		const apiKey = process.env.OPENROUTER_API_KEY || env.OPENROUTER_API_KEY;
 		if (!apiKey) {
 			throw new AiProviderError(
 				'OpenRouter API key is not configured on the server.',
@@ -65,10 +68,22 @@ function getProviderConfig(provider: string): {
 				503
 			);
 		}
+		const baseUrl = (
+			process.env.OPENROUTER_BASE_URL ||
+			env.OPENROUTER_BASE_URL ||
+			'https://openrouter.ai/api/v1'
+		).replace(/\/$/, '');
 		return {
-			url: 'https://openrouter.ai/api/v1/chat/completions',
+			url: `${baseUrl}/chat/completions`,
 			apiKey,
-			model: process.env.OPENROUTER_DEFAULT_MODEL || 'openai/gpt-4o-mini',
+			model:
+				process.env.OPENROUTER_GENERATE_MODEL ||
+				env.OPENROUTER_GENERATE_MODEL ||
+				process.env.OPENROUTER_MODEL ||
+				env.OPENROUTER_MODEL ||
+				process.env.OPENROUTER_DEFAULT_MODEL ||
+				env.OPENROUTER_DEFAULT_MODEL ||
+				'openai/gpt-4o-mini',
 			extraHeaders: {
 				'X-Title': 'EdTech AI Teacher Application'
 			}
@@ -76,7 +91,7 @@ function getProviderConfig(provider: string): {
 	}
 
 	if (provider === 'groq') {
-		const apiKey = process.env.GROQ_API_KEY;
+		const apiKey = process.env.GROQ_API_KEY || env.GROQ_API_KEY;
 		if (!apiKey) {
 			throw new AiProviderError(
 				'Groq API key is not configured on the server.',
@@ -84,10 +99,22 @@ function getProviderConfig(provider: string): {
 				503
 			);
 		}
+		const baseUrl = (
+			process.env.GROQ_BASE_URL ||
+			env.GROQ_BASE_URL ||
+			'https://api.groq.com/openai/v1'
+		).replace(/\/$/, '');
 		return {
-			url: 'https://api.groq.com/openai/v1/chat/completions',
+			url: `${baseUrl}/chat/completions`,
 			apiKey,
-			model: process.env.GROQ_DEFAULT_MODEL || 'llama-3.3-70b-versatile',
+			model:
+				process.env.GROQ_GENERATE_MODEL ||
+				env.GROQ_GENERATE_MODEL ||
+				process.env.GROQ_MODEL ||
+				env.GROQ_MODEL ||
+				process.env.GROQ_DEFAULT_MODEL ||
+				env.GROQ_DEFAULT_MODEL ||
+				'llama-3.3-70b-versatile',
 			extraHeaders: {}
 		};
 	}

@@ -126,18 +126,18 @@
 		<!-- Navigation -->
 		<nav class="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Main navigation">
 			{#each navItems as item (item.href)}
-				{@const Icon = item.icon}
-				{@const active = isActive(item.href)}
 				<a
 					href={item.href}
-					aria-current={active ? 'page' : undefined}
+					aria-current={isActive(item.href) ? 'page' : undefined}
 					onclick={() => (mobileOpen = false)}
-					class="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition {active
+					class="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition {isActive(
+						item.href
+					)
 						? 'bg-indigo-50 text-[#4F46E5]'
 						: 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}"
 				>
 					<span class="flex items-center gap-2.5">
-						<Icon class="h-4 w-4" />
+						<item.icon class="h-4 w-4" />
 						{item.label}
 					</span>
 					{#if item.href === '/notifications' && data.unreadNotifications > 0}
@@ -239,23 +239,23 @@
 	>
 		<ul class="grid grid-cols-5">
 			{#each bottomNavItems as item (item.href)}
-				{@const Icon = item.icon}
-				{@const active = isActive(item.href)}
 				<li>
 					<a
 						href={item.href}
-						aria-current={active ? 'page' : undefined}
-						class="relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium transition {active
+						aria-current={isActive(item.href) ? 'page' : undefined}
+						class="relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium transition {isActive(
+							item.href
+						)
 							? 'text-[#4F46E5]'
 							: 'text-slate-500 hover:text-slate-900'}"
 					>
-						{#if active}
+						{#if isActive(item.href)}
 							<span
 								class="absolute top-0 h-0.5 w-8 rounded-b-full bg-[#4F46E5]"
 								aria-hidden="true"
 							></span>
 						{/if}
-						<Icon class="h-5 w-5" />
+						<item.icon class="h-5 w-5" />
 						<span class="truncate">{item.label}</span>
 					</a>
 				</li>

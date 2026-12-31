@@ -1,12 +1,13 @@
-import { and, avg, count, desc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, avg, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
 import { requireClassroomOwner, requireTeacher } from '#lib/server/auth/guards';
 import {
+	classroomMemberships,
 	concepts,
 	getDb,
+	masteryRecords,
 	misconceptionTags,
-	studentConceptMastery,
-	studentMistakes
+	mistakeRecords
 } from '#lib/server/db';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
@@ -18,61 +19,72 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const from = url.searchParams.get('from') || '';
 	const to = url.searchParams.get('to') || '';
 
-	const mistakeFilters = [eq(studentMistakes.classroomId, classroom.id)];
-	if (conceptId) mistakeFilters.push(eq(studentMistakes.conceptId, conceptId));
-	if (from) mistakeFilters.push(gte(studentMistakes.lastOccurredAt, new Date(from)));
-	if (to) mistakeFilters.push(lte(studentMistakes.lastOccurredAt, new Date(to)));
-
-	const [conceptWeaknesses, misconceptionSummary, prerequisiteWeaknesses, filterConcepts] =
-		await Promise.all([
-			db
-				.select({
-					conceptId: concepts.id,
-					conceptTitle: concepts.title,
-					avgMastery: avg(studentConceptMastery.masteryPercent),
-					affectedStudents: count(studentConceptMastery.studentId)
-				})
-				.from(studentConceptMastery)
-				.innerJoin(concepts, eq(studentConceptMastery.conceptId, concepts.id))
-				.where(
-					conceptId
-						? and(
-								eq(studentConceptMastery.classroomId, classroom.id),
-								eq(studentConceptMastery.conceptId, conceptId)
-							)
-						: eq(studentConceptMastery.classroomId, classroom.id)
+	const [memberRows, filterConcepts] = await Promise.all([
+		db
+			.select({ userId: classroomMemberships.userId })
+			.from(classroomMemberships)
+			.where(
+				and(
+					eq(classroomMemberships.classroomId, classroom.id),
+					eq(classroomMemberships.role, 'student'),
+					eq(classroomMemberships.status, 'active')
 				)
-				.groupBy(concepts.id, concepts.title)
-				.orderBy(avg(studentConceptMastery.masteryPercent))
-				.limit(12),
-			db
-				.select({
-					code: misconceptionTags.code,
-					label: misconceptionTags.label,
-					affectedStudents: sql<number>`count(distinct ${studentMistakes.studentId})::int`,
-					totalOccurrences: sql<number>`sum(${studentMistakes.frequency})::int`
-				})
-				.from(studentMistakes)
-				.innerJoin(misconceptionTags, eq(studentMistakes.misconceptionTagId, misconceptionTags.id))
-				.where(and(...mistakeFilters))
-				.groupBy(misconceptionTags.code, misconceptionTags.label)
-				.orderBy(desc(sql`sum(${studentMistakes.frequency})`))
-				.limit(10),
-			db
-				.select({
-					prerequisiteId: concepts.id,
-					prerequisiteTitle: concepts.title,
-					linkedStudentCount: sql<number>`count(distinct ${studentMistakes.studentId})::int`,
-					evidenceCount: count(studentMistakes.id)
-				})
-				.from(studentMistakes)
-				.innerJoin(concepts, eq(studentMistakes.possiblePrerequisiteConceptId, concepts.id))
-				.where(and(...mistakeFilters, isNotNull(studentMistakes.possiblePrerequisiteConceptId)))
-				.groupBy(concepts.id, concepts.title)
-				.orderBy(desc(count(studentMistakes.id)))
-				.limit(8),
-			db.select({ id: concepts.id, title: concepts.title }).from(concepts).limit(100)
-		]);
+			),
+		db.select({ id: concepts.id, title: concepts.name }).from(concepts).limit(100)
+	]);
+
+	const studentIds = memberRows.map((m) => m.userId);
+	if (studentIds.length === 0) {
+		return {
+			classroom,
+			filters: { conceptId, from, to },
+			filterConcepts,
+			conceptWeaknesses: [],
+			misconceptionSummary: [],
+			prerequisiteWeaknesses: []
+		};
+	}
+
+	const mistakeFilters = [inArray(mistakeRecords.studentId, studentIds)];
+	if (conceptId) mistakeFilters.push(eq(mistakeRecords.conceptId, conceptId));
+	if (from) mistakeFilters.push(gte(mistakeRecords.createdAt, new Date(from)));
+	if (to) mistakeFilters.push(lte(mistakeRecords.createdAt, new Date(to)));
+
+	const [conceptWeaknesses, misconceptionSummary] = await Promise.all([
+		db
+			.select({
+				conceptId: concepts.id,
+				conceptTitle: concepts.name,
+				avgMastery: avg(masteryRecords.masteryScore),
+				affectedStudents: count(masteryRecords.studentId)
+			})
+			.from(masteryRecords)
+			.innerJoin(concepts, eq(masteryRecords.conceptId, concepts.id))
+			.where(
+				conceptId
+					? and(
+							inArray(masteryRecords.studentId, studentIds),
+							eq(masteryRecords.conceptId, conceptId)
+						)
+					: inArray(masteryRecords.studentId, studentIds)
+			)
+			.groupBy(concepts.id, concepts.name)
+			.orderBy(avg(masteryRecords.masteryScore))
+			.limit(12),
+		db
+			.select({
+				code: misconceptionTags.code,
+				label: misconceptionTags.name,
+				affectedStudents: sql<number>`count(distinct ${mistakeRecords.studentId})::int`,
+				totalOccurrences: sql<number>`count(*)::int`
+			})
+			.from(mistakeRecords)
+			.innerJoin(misconceptionTags, eq(mistakeRecords.misconceptionTagId, misconceptionTags.id))
+			.where(and(...mistakeFilters))
+			.groupBy(misconceptionTags.code, misconceptionTags.name)
+			.orderBy(desc(sql`count(*)`))
+			.limit(10)
+	]);
 
 	return {
 		classroom,
@@ -88,10 +100,11 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			affectedStudents: Number(r.affectedStudents ?? 0),
 			totalOccurrences: Number(r.totalOccurrences ?? 0)
 		})),
-		prerequisiteWeaknesses: prerequisiteWeaknesses.map((r) => ({
-			...r,
-			linkedStudentCount: Number(r.linkedStudentCount ?? 0),
-			evidenceCount: Number(r.evidenceCount ?? 0)
-		}))
+		prerequisiteWeaknesses: [] as {
+			prerequisiteId: string;
+			prerequisiteTitle: string;
+			linkedStudentCount: number;
+			evidenceCount: number;
+		}[]
 	};
 };

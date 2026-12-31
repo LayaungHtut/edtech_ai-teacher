@@ -1,12 +1,13 @@
 import { json } from '@sveltejs/kit';
-import { avg, eq, inArray, or } from 'drizzle-orm';
+import { and, avg, eq, inArray, or } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 import { requireClassroomOwner, requireTeacher } from '#lib/server/auth/guards';
 import {
+	classroomMemberships,
 	conceptRelationships,
 	concepts,
 	getDb,
-	studentConceptMastery
+	masteryRecords
 } from '#lib/server/db';
 
 export const GET: RequestHandler = async ({ locals, url }) => {
@@ -19,11 +20,22 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	}
 
 	const db = getDb();
+	let studentIds: string[] = [];
 	if (classroomId) {
 		await requireClassroomOwner(teacher.id, classroomId, db);
+		const memberRows = await db
+			.select({ userId: classroomMemberships.userId })
+			.from(classroomMemberships)
+			.where(
+				and(
+					eq(classroomMemberships.classroomId, classroomId),
+					eq(classroomMemberships.role, 'student'),
+					eq(classroomMemberships.status, 'active')
+				)
+			);
+		studentIds = memberRows.map((m) => m.userId);
 	}
 
-	// Progressive exploration: fetch only direct neighborhood (depth = 1)
 	const rels = await db
 		.select()
 		.from(conceptRelationships)
@@ -35,26 +47,30 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		)
 		.limit(30);
 
-	const nodeIdSet = new Set<string>([conceptId]);
-	for (const rel of rels) {
-		nodeIdSet.add(rel.sourceConceptId);
-		nodeIdSet.add(rel.targetConceptId);
-	}
-	const nodeIds = Array.from(nodeIdSet);
+	const nodeIds = Array.from(
+		new Set([
+			conceptId,
+			...rels.map((r) => r.sourceConceptId),
+			...rels.map((r) => r.targetConceptId)
+		])
+	);
 
 	const [conceptRows, masteryRows] = await Promise.all([
 		db.select().from(concepts).where(inArray(concepts.id, nodeIds)),
-		classroomId
+		studentIds.length > 0
 			? db
 					.select({
-						conceptId: studentConceptMastery.conceptId,
-						avgMastery: avg(studentConceptMastery.masteryPercent)
+						conceptId: masteryRecords.conceptId,
+						avgMastery: avg(masteryRecords.masteryScore)
 					})
-					.from(studentConceptMastery)
+					.from(masteryRecords)
 					.where(
-						inArray(studentConceptMastery.conceptId, nodeIds)
+						and(
+							inArray(masteryRecords.conceptId, nodeIds),
+							inArray(masteryRecords.studentId, studentIds)
+						)
 					)
-					.groupBy(studentConceptMastery.conceptId)
+					.groupBy(masteryRecords.conceptId)
 			: Promise.resolve([])
 	]);
 
@@ -66,7 +82,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 	return json({
 		nodes: conceptRows.map((c) => ({
 			id: c.id,
-			label: c.title,
+			label: c.name,
 			masteryPercent: masteryMap.get(c.id) ?? null,
 			isFocus: c.id === conceptId
 		})),
@@ -74,7 +90,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			id: r.id,
 			source: r.sourceConceptId,
 			target: r.targetConceptId,
-			relationType: r.relationType
+			relationType: r.relationshipType
 		}))
 	});
 };

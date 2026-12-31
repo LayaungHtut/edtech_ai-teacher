@@ -34,7 +34,7 @@
 
 	{#if showCreate}
 		<Card title="Create Assessment Draft">
-			<form method="POST" action="?/create" use:enhance class="grid gap-4 sm:grid-cols-2">
+			<form method="POST" action="?/create" {@attach enhance()} class="grid gap-4 sm:grid-cols-2">
 				<div>
 					<label for="title" class="block text-xs font-medium text-slate-700">Title</label>
 					<input id="title" name="title" required class="mt-1 block w-full rounded-lg border-slate-300 text-sm" />
@@ -141,13 +141,13 @@
 								<td class="py-3 text-right">
 									<div class="inline-flex items-center gap-3 text-xs">
 										<a href="/assessments/{item.id}" class="font-medium text-[#4F46E5]">Edit</a>
-										<form method="POST" action="?/duplicate" use:enhance>
+										<form method="POST" action="?/duplicate" {@attach enhance()}>
 											<input type="hidden" name="assessmentId" value={item.id} />
 											<button type="submit" class="text-slate-600 hover:text-slate-900">
 												Duplicate
 											</button>
 										</form>
-										<form method="POST" action="?/archive" use:enhance>
+										<form method="POST" action="?/archive" {@attach enhance()}>
 											<input type="hidden" name="assessmentId" value={item.id} />
 											<button type="submit" class="text-slate-500 hover:text-[#DC2626]">
 												Archive

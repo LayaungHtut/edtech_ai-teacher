@@ -145,10 +145,10 @@ export const aiGeneratedBatchSchema = z.object({
 
 // --- Targeted Problem Sets ---
 export const createProblemSetSchema = z.object({
-	classroomId: z.string().uuid(),
-	title: z.string().trim().min(3).max(160),
-	rationale: z.string().trim().min(5).max(1000),
-	targetConceptIds: z.array(z.string().uuid()).min(1),
+	classroomId: z.string().uuid('Please select a valid classroom.'),
+	title: z.string().trim().min(2, 'Title must be at least 2 characters.').max(160),
+	rationale: z.string().trim().max(1000).optional().default(''),
+	targetConceptIds: z.array(z.string().uuid()).default([]),
 	questionIds: z.array(z.string().uuid()).default([]),
 	assignedStudentIds: z.array(z.string().uuid()).default([]),
 	dueAt: z.string().datetime().optional().or(z.literal(''))

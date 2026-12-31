@@ -73,7 +73,7 @@
 					<form
 						method="POST"
 						action="?/update"
-						use:enhance
+						{@attach enhance()}
 						class="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3"
 					>
 						<input type="hidden" name="interventionId" value={item.id} />
@@ -134,7 +134,7 @@
 					</form>
 
 					<div class="mt-2 flex justify-end">
-						<form method="POST" action="?/assignPractice" use:enhance>
+						<form method="POST" action="?/assignPractice" {@attach enhance()}>
 							<input type="hidden" name="interventionId" value={item.id} />
 							<button
 								type="submit"

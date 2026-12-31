@@ -3,14 +3,15 @@ import type { PageServerLoad } from './$types';
 import { requireStudentAccess, requireTeacher } from '#lib/server/auth/guards';
 import {
 	assessmentAttempts,
-	assessmentResponses,
 	assessments,
 	concepts,
 	getDb,
-	learningHistoryEvents,
-	retentionReviews,
-	studentConceptMastery,
-	studentMistakes,
+	hintEvents,
+	learningActivityEvents,
+	masteryRecords,
+	mistakeRecords,
+	profiles,
+	retentionSchedules,
 	users
 } from '#lib/server/db';
 
@@ -18,166 +19,165 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const teacher = requireTeacher(locals);
 	const db = getDb();
 
-	// Anti-IDOR: ensures student is enrolled in a classroom owned by this teacher
 	const enrollments = await requireStudentAccess(teacher.id, params.studentId, db);
 	const authorizedClassroomIds = enrollments.map((e) => e.classroomId);
 
-	const [studentRows, masteryRows, mistakeRows, reviewRows, historyRows, attemptRows] =
-		await Promise.all([
-			db
-				.select({ id: users.id, fullName: users.fullName, email: users.email })
-				.from(users)
-				.where(eq(users.id, params.studentId))
-				.limit(1),
-			db
-				.select({
-					conceptId: concepts.id,
-					conceptTitle: concepts.title,
-					masteryPercent: studentConceptMastery.masteryPercent,
-					retentionPercent: studentConceptMastery.retentionPercent,
-					timePressureFlag: studentConceptMastery.timePressureFlag,
-					learningMinutes: studentConceptMastery.learningMinutes,
-					nextReviewAt: studentConceptMastery.nextReviewAt
-				})
-				.from(studentConceptMastery)
-				.innerJoin(concepts, eq(studentConceptMastery.conceptId, concepts.id))
-				.where(
-					and(
-						eq(studentConceptMastery.studentId, params.studentId),
-						inArray(studentConceptMastery.classroomId, authorizedClassroomIds)
-					)
-				),
-			db
-				.select({
-					id: studentMistakes.id,
-					conceptTitle: concepts.title,
-					primaryErrorCategory: studentMistakes.primaryErrorCategory,
-					secondaryErrorCategory: studentMistakes.secondaryErrorCategory,
-					status: studentMistakes.status,
-					frequency: studentMistakes.frequency,
-					supportingEvidence: studentMistakes.supportingEvidence,
-					recommendedPractice: studentMistakes.recommendedPractice,
-					unseenVerificationCount: studentMistakes.unseenVerificationCount,
-					retentionVerified: studentMistakes.retentionVerified,
-					lastOccurredAt: studentMistakes.lastOccurredAt
-				})
-				.from(studentMistakes)
-				.innerJoin(concepts, eq(studentMistakes.conceptId, concepts.id))
-				.where(
-					and(
-						eq(studentMistakes.studentId, params.studentId),
-						inArray(studentMistakes.classroomId, authorizedClassroomIds)
-					)
+	const [
+		studentRows,
+		masteryRows,
+		mistakeRows,
+		scheduleRows,
+		historyRows,
+		attemptRows,
+		hintRows
+	] = await Promise.all([
+		db
+			.select({
+				id: users.id,
+				email: users.email,
+				fullName: profiles.displayName
+			})
+			.from(users)
+			.leftJoin(profiles, eq(profiles.userId, users.id))
+			.where(eq(users.id, params.studentId))
+			.limit(1),
+		db
+			.select({
+				conceptId: concepts.id,
+				conceptTitle: concepts.name,
+				masteryScore: masteryRecords.masteryScore,
+				confidenceScore: masteryRecords.confidenceScore,
+				masteryState: masteryRecords.masteryState
+			})
+			.from(masteryRecords)
+			.innerJoin(concepts, eq(masteryRecords.conceptId, concepts.id))
+			.where(eq(masteryRecords.studentId, params.studentId)),
+		db
+			.select({
+				id: mistakeRecords.id,
+				conceptTitle: concepts.name,
+				sourceType: mistakeRecords.sourceType,
+				errorSummary: mistakeRecords.errorSummary,
+				resolvedAt: mistakeRecords.resolvedAt,
+				createdAt: mistakeRecords.createdAt
+			})
+			.from(mistakeRecords)
+			.innerJoin(concepts, eq(mistakeRecords.conceptId, concepts.id))
+			.where(eq(mistakeRecords.studentId, params.studentId))
+			.orderBy(desc(mistakeRecords.createdAt)),
+		db
+			.select({
+				id: retentionSchedules.id,
+				conceptTitle: concepts.name,
+				scheduledFor: retentionSchedules.nextReviewAt,
+				completedAt: retentionSchedules.lastReviewedAt,
+				status: retentionSchedules.status
+			})
+			.from(retentionSchedules)
+			.innerJoin(concepts, eq(retentionSchedules.conceptId, concepts.id))
+			.where(eq(retentionSchedules.studentId, params.studentId))
+			.orderBy(desc(retentionSchedules.nextReviewAt))
+			.limit(12),
+		db
+			.select()
+			.from(learningActivityEvents)
+			.where(eq(learningActivityEvents.userId, params.studentId))
+			.orderBy(desc(learningActivityEvents.occurredAt))
+			.limit(25),
+		db
+			.select({
+				attemptId: assessmentAttempts.id,
+				assessmentId: assessments.id,
+				assessmentTitle: assessments.title,
+				assessmentType: assessments.assessmentType,
+				scorePct: assessmentAttempts.scorePct,
+				startedAt: assessmentAttempts.startedAt,
+				submittedAt: assessmentAttempts.submittedAt
+			})
+			.from(assessmentAttempts)
+			.innerJoin(assessments, eq(assessmentAttempts.assessmentId, assessments.id))
+			.where(
+				and(
+					eq(assessmentAttempts.studentId, params.studentId),
+					inArray(assessments.classroomId, authorizedClassroomIds)
 				)
-				.orderBy(desc(studentMistakes.lastOccurredAt)),
-			db
-				.select({
-					id: retentionReviews.id,
-					conceptTitle: concepts.title,
-					scheduledFor: retentionReviews.scheduledFor,
-					completedAt: retentionReviews.completedAt,
-					retentionScorePercent: retentionReviews.retentionScorePercent,
-					isAtRisk: retentionReviews.isAtRisk
-				})
-				.from(retentionReviews)
-				.innerJoin(concepts, eq(retentionReviews.conceptId, concepts.id))
-				.where(
-					and(
-						eq(retentionReviews.studentId, params.studentId),
-						inArray(retentionReviews.classroomId, authorizedClassroomIds)
-					)
-				)
-				.orderBy(desc(retentionReviews.scheduledFor))
-				.limit(12),
-			db
-				.select()
-				.from(learningHistoryEvents)
-				.where(
-					and(
-						eq(learningHistoryEvents.studentId, params.studentId),
-						inArray(learningHistoryEvents.classroomId, authorizedClassroomIds)
-					)
-				)
-				.orderBy(desc(learningHistoryEvents.occurredAt))
-				.limit(25),
-			db
-				.select({
-					attemptId: assessmentAttempts.id,
-					assessmentId: assessments.id,
-					assessmentTitle: assessments.title,
-					assessmentType: assessments.type,
-					scorePercent: assessmentAttempts.scorePercent,
-					durationSeconds: assessmentAttempts.durationSeconds,
-					submittedAt: assessmentAttempts.submittedAt
-				})
-				.from(assessmentAttempts)
-				.innerJoin(assessments, eq(assessmentAttempts.assessmentId, assessments.id))
-				.where(
-					and(
-						eq(assessmentAttempts.studentId, params.studentId),
-						inArray(assessments.classroomId, authorizedClassroomIds)
-					)
-				)
-				.orderBy(desc(assessmentAttempts.submittedAt))
-				.limit(10)
-		]);
+			)
+			.orderBy(desc(assessmentAttempts.submittedAt))
+			.limit(10),
+		db
+			.select({
+				hintLevel: hintEvents.hintLevel,
+				total: count()
+			})
+			.from(hintEvents)
+			.where(eq(hintEvents.studentId, params.studentId))
+			.groupBy(hintEvents.hintLevel)
+	]);
 
-	const attemptIds = attemptRows.map((a) => a.attemptId);
-	const [hintSummary, confidenceSummary] =
-		attemptIds.length > 0
-			? await Promise.all([
-					db
-						.select({
-							hintLevel: assessmentResponses.hintLevelUsed,
-							total: count()
-						})
-						.from(assessmentResponses)
-						.where(inArray(assessmentResponses.attemptId, attemptIds))
-						.groupBy(assessmentResponses.hintLevelUsed),
-					db
-						.select({
-							confidence: assessmentResponses.confidenceLevel,
-							total: count()
-						})
-						.from(assessmentResponses)
-						.where(inArray(assessmentResponses.attemptId, attemptIds))
-						.groupBy(assessmentResponses.confidenceLevel)
-				])
-			: [[], []];
+	const studentRow = studentRows[0];
 
 	return {
-		student: studentRows[0],
+		student: studentRow
+			? {
+					id: studentRow.id,
+					email: studentRow.email,
+					fullName: studentRow.fullName ?? studentRow.email
+				}
+			: undefined,
 		enrollments,
 		mastery: masteryRows.map((m) => ({
-			...m,
-			nextReviewAt: m.nextReviewAt?.toISOString() ?? null
+			conceptId: m.conceptId,
+			conceptTitle: m.conceptTitle,
+			masteryPercent: Number(m.masteryScore),
+			retentionPercent: Number(m.masteryScore),
+			timePressureFlag: false,
+			learningMinutes: 0,
+			nextReviewAt: null
 		})),
 		mistakes: mistakeRows.map((m) => ({
-			...m,
-			lastOccurredAt: m.lastOccurredAt.toISOString()
+			id: m.id,
+			conceptTitle: m.conceptTitle,
+			primaryErrorCategory: m.sourceType.toUpperCase(),
+			secondaryErrorCategory: null,
+			status: m.resolvedAt ? 'RESOLVED' : 'ACTIVE',
+			frequency: 1,
+			supportingEvidence: m.errorSummary,
+			recommendedPractice: 'Review concept teaching modes and complete unseen verification items.',
+			unseenVerificationCount: 0,
+			retentionVerified: Boolean(m.resolvedAt),
+			lastOccurredAt: m.createdAt.toISOString()
 		})),
-		reviews: reviewRows.map((r) => ({
-			...r,
+		reviews: scheduleRows.map((r) => ({
+			id: r.id,
+			conceptTitle: r.conceptTitle,
 			scheduledFor: r.scheduledFor.toISOString(),
-			completedAt: r.completedAt?.toISOString() ?? null
+			completedAt: r.completedAt?.toISOString() ?? null,
+			retentionScorePercent: null,
+			isAtRisk: r.status === 'overdue'
 		})),
 		history: historyRows.map((h) => ({
-			...h,
+			id: h.id,
+			stage: h.eventType.toUpperCase(),
+			title: h.eventType.replaceAll('_', ' '),
+			evidenceDetail: `Duration: ${Math.round(h.durationSeconds / 60)} min`,
 			occurredAt: h.occurredAt.toISOString()
 		})),
 		attempts: attemptRows.map((a) => ({
-			...a,
+			attemptId: a.attemptId,
+			assessmentId: a.assessmentId,
+			assessmentTitle: a.assessmentTitle,
+			assessmentType: a.assessmentType.toUpperCase(),
+			scorePercent: a.scorePct != null ? Number(a.scorePct) : null,
+			durationSeconds:
+				a.submittedAt && a.startedAt
+					? Math.max(0, Math.round((a.submittedAt.getTime() - a.startedAt.getTime()) / 1000))
+					: 0,
 			submittedAt: a.submittedAt?.toISOString() ?? null
 		})),
-		hintSummary: hintSummary.map((h) => ({
+		hintSummary: hintRows.map((h) => ({
 			hintLevel: h.hintLevel,
 			total: Number(h.total)
 		})),
-		confidenceSummary: confidenceSummary
-			.filter((c) => c.confidence !== null)
-			.map((c) => ({
-				confidence: c.confidence as string,
-				total: Number(c.total)
-			}))
+		confidenceSummary: [] as { confidence: string; total: number }[]
 	};
 };

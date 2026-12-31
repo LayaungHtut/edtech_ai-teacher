@@ -1,42 +1,81 @@
 import { fail } from '@sveltejs/kit';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, inArray, or } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { updateInterventionSchema } from '#lib/schemas';
-import { requireInterventionOwner, requireTeacher } from '#lib/server/auth/guards';
-import { classrooms, getDb, interventions, targetedProblemSets, users } from '#lib/server/db';
+import {
+	getTeacherClassroomIds,
+	requireInterventionOwner,
+	requireTeacher
+} from '#lib/server/auth/guards';
+import {
+	assessmentAssignments,
+	assessments,
+	classrooms,
+	getDb,
+	interventionRecords,
+	profiles,
+	users
+} from '#lib/server/db';
+
+const STATUS_TO_DB = {
+	OPEN: 'open',
+	REVIEWED: 'in_progress',
+	IN_PROGRESS: 'in_progress',
+	RESOLVED: 'resolved'
+} as const;
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const teacher = requireTeacher(locals);
 	const db = getDb();
+	const ownedIds = await getTeacherClassroomIds(teacher.id, db);
 
 	const rows = await db
 		.select({
-			id: interventions.id,
-			classroomId: interventions.classroomId,
+			id: interventionRecords.id,
+			classroomId: interventionRecords.classroomId,
 			studentId: users.id,
-			studentName: users.fullName,
+			studentName: profiles.displayName,
+			studentEmail: users.email,
 			classroomName: classrooms.name,
-			signalType: interventions.signalType,
-			signalSummary: interventions.signalSummary,
-			supportingEvidence: interventions.supportingEvidence,
-			status: interventions.status,
-			teacherNotes: interventions.teacherNotes,
-			followUpAt: interventions.followUpAt,
-			outcomeNotes: interventions.outcomeNotes,
-			createdAt: interventions.createdAt
+			triggerType: interventionRecords.triggerType,
+			status: interventionRecords.status,
+			notes: interventionRecords.notes,
+			actionPlanJson: interventionRecords.actionPlanJson,
+			createdAt: interventionRecords.createdAt
 		})
-		.from(interventions)
-		.innerJoin(users, eq(interventions.studentId, users.id))
-		.innerJoin(classrooms, eq(interventions.classroomId, classrooms.id))
-		.where(eq(interventions.teacherId, teacher.id))
-		.orderBy(desc(interventions.createdAt));
+		.from(interventionRecords)
+		.innerJoin(users, eq(interventionRecords.studentId, users.id))
+		.leftJoin(profiles, eq(profiles.userId, users.id))
+		.leftJoin(classrooms, eq(interventionRecords.classroomId, classrooms.id))
+		.where(
+			ownedIds.length > 0
+				? or(
+						eq(interventionRecords.createdBy, teacher.id),
+						inArray(interventionRecords.classroomId, ownedIds)
+					)
+				: eq(interventionRecords.createdBy, teacher.id)
+		)
+		.orderBy(desc(interventionRecords.createdAt));
 
 	return {
-		interventions: rows.map((r) => ({
-			...r,
-			followUpAt: r.followUpAt?.toISOString() ?? null,
-			createdAt: r.createdAt.toISOString()
-		}))
+		interventions: rows.map((r) => {
+			const plan = (r.actionPlanJson ?? {}) as Record<string, string>;
+			return {
+				id: r.id,
+				classroomId: r.classroomId ?? '',
+				studentId: r.studentId,
+				studentName: r.studentName ?? r.studentEmail,
+				classroomName: r.classroomName ?? 'Assigned Classroom',
+				signalType: r.triggerType.toUpperCase(),
+				signalSummary: r.notes,
+				supportingEvidence: plan.supportingEvidence ?? r.notes,
+				status: r.status.toUpperCase(),
+				teacherNotes: plan.teacherNotes ?? r.notes,
+				followUpAt: plan.followUpAt ?? null,
+				outcomeNotes: plan.outcomeNotes ?? '',
+				createdAt: r.createdAt.toISOString()
+			};
+		})
 	};
 };
 
@@ -62,17 +101,23 @@ export const actions: Actions = {
 
 		const db = getDb();
 		const existing = await requireInterventionOwner(teacher.id, parsed.data.interventionId, db);
+		const currentPlan = (existing.actionPlanJson ?? {}) as Record<string, unknown>;
 
 		await db
-			.update(interventions)
+			.update(interventionRecords)
 			.set({
-				status: parsed.data.status ?? existing.status,
-				teacherNotes: parsed.data.teacherNotes ?? existing.teacherNotes,
-				followUpAt: parsed.data.followUpAt ? new Date(parsed.data.followUpAt) : existing.followUpAt,
-				outcomeNotes: parsed.data.outcomeNotes ?? existing.outcomeNotes,
+				status: parsed.data.status ? STATUS_TO_DB[parsed.data.status] : existing.status,
+				notes: parsed.data.teacherNotes ?? existing.notes,
+				actionPlanJson: {
+					...currentPlan,
+					teacherNotes: parsed.data.teacherNotes ?? currentPlan.teacherNotes,
+					followUpAt: parsed.data.followUpAt || currentPlan.followUpAt || null,
+					outcomeNotes: parsed.data.outcomeNotes ?? currentPlan.outcomeNotes ?? ''
+				},
+				resolvedAt: parsed.data.status === 'RESOLVED' ? new Date() : existing.resolvedAt,
 				updatedAt: new Date()
 			})
-			.where(eq(interventions.id, existing.id));
+			.where(eq(interventionRecords.id, existing.id));
 
 		return { successMessage: 'Intervention review updated.' };
 	},
@@ -85,21 +130,34 @@ export const actions: Actions = {
 
 		const existing = await requireInterventionOwner(teacher.id, interventionId, db);
 
-		await db.insert(targetedProblemSets).values({
-			classroomId: existing.classroomId,
-			teacherId: teacher.id,
-			title: `Follow-up Practice: ${existing.signalType.replaceAll('_', ' ')}`,
-			rationale: `Assigned from intervention review signal: ${existing.signalSummary}`,
-			targetConceptIds: [],
-			questionIds: [],
-			assignedStudentIds: [existing.studentId],
-			dueAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
-		});
+		const [practice] = await db
+			.insert(assessments)
+			.values({
+				classroomId: existing.classroomId,
+				authorId: teacher.id,
+				title: `Follow-up Practice: ${existing.triggerType.replaceAll('_', ' ')}`,
+				description: `Assigned from intervention review signal: ${existing.notes}`,
+				assessmentType: 'practice_check',
+				sourceScope: 'teacher',
+				status: 'published'
+			})
+			.returning({ id: assessments.id });
+
+		if (practice) {
+			await db.insert(assessmentAssignments).values({
+				assessmentId: practice.id,
+				classroomId: existing.classroomId,
+				studentId: existing.studentId,
+				assignedBy: teacher.id,
+				dueAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+				status: 'open'
+			});
+		}
 
 		await db
-			.update(interventions)
-			.set({ status: 'IN_PROGRESS', updatedAt: new Date() })
-			.where(eq(interventions.id, existing.id));
+			.update(interventionRecords)
+			.set({ status: 'in_progress', updatedAt: new Date() })
+			.where(eq(interventionRecords.id, existing.id));
 
 		return {
 			successMessage:

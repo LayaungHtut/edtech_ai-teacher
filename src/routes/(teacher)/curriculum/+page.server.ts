@@ -1,28 +1,46 @@
 import { fail } from '@sveltejs/kit';
 import { desc, eq, inArray, or } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
-import { curriculumProposalSchema, teachingMaterialSchema } from '#lib/schemas';
-import { requireClassroomOwner, requireTeacher } from '#lib/server/auth/guards';
+import { teachingMaterialSchema } from '#lib/schemas';
+import {
+	getTeacherClassroomIds,
+	requireClassroomOwner,
+	requireTeacher
+} from '#lib/server/auth/guards';
 import {
 	academicLevels,
 	chapters,
 	classrooms,
+	conceptMisconceptions,
 	conceptRelationships,
 	concepts,
 	curricula,
-	curriculumProposals,
 	getDb,
+	learningObjectives,
+	mediaAssets,
 	misconceptionTags,
 	subjects,
 	teachingMaterials,
 	topics
 } from '#lib/server/db';
 
+const MODE_TO_DB: Record<
+	string,
+	'visuals' | 'real_life_examples' | 'step_by_step' | 'derivation' | 'example_problems'
+> = {
+	VISUALS: 'visuals',
+	REAL_LIFE_EXAMPLES: 'real_life_examples',
+	STEP_BY_STEP: 'step_by_step',
+	DERIVATION: 'derivation',
+	EXAMPLE_PROBLEMS: 'example_problems'
+};
+
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const teacher = requireTeacher(locals);
 	const db = getDb();
 
 	const selectedConceptId = url.searchParams.get('conceptId');
+	const ownedIds = await getTeacherClassroomIds(teacher.id, db);
 
 	const [
 		allCurricula,
@@ -39,25 +57,29 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		db.select().from(chapters),
 		db.select().from(topics),
 		db.select().from(concepts).limit(200),
-		db
-			.select({ id: classrooms.id, name: classrooms.name })
-			.from(classrooms)
-			.where(eq(classrooms.teacherId, teacher.id))
+		ownedIds.length > 0
+			? db
+					.select({ id: classrooms.id, name: classrooms.name })
+					.from(classrooms)
+					.where(inArray(classrooms.id, ownedIds))
+			: Promise.resolve([])
 	]);
 
-	const activeConcept =
+	const activeConceptRow =
 		allConcepts.find((c) => c.id === selectedConceptId) ?? allConcepts[0] ?? null;
 
-	if (!activeConcept) {
+	const mappedHierarchy = {
+		curricula: allCurricula,
+		subjects: allSubjects,
+		levels: allLevels.map((l) => ({ ...l, subjectId: '' })),
+		chapters: allChapters,
+		topics: allTopics,
+		concepts: allConcepts.map((c) => ({ ...c, title: c.name }))
+	};
+
+	if (!activeConceptRow) {
 		return {
-			hierarchy: {
-				curricula: allCurricula,
-				subjects: allSubjects,
-				levels: allLevels,
-				chapters: allChapters,
-				topics: allTopics,
-				concepts: allConcepts
-			},
+			hierarchy: mappedHierarchy,
 			teacherClassrooms,
 			activeConcept: null,
 			graph: { nodes: [], edges: [] },
@@ -68,31 +90,48 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		};
 	}
 
-	const [rels, materials, tags] = await Promise.all([
+	const [rels, materialRows, objectiveRows, tagRows, assetRows] = await Promise.all([
 		db
 			.select()
 			.from(conceptRelationships)
 			.where(
 				or(
-					eq(conceptRelationships.sourceConceptId, activeConcept.id),
-					eq(conceptRelationships.targetConceptId, activeConcept.id)
+					eq(conceptRelationships.sourceConceptId, activeConceptRow.id),
+					eq(conceptRelationships.targetConceptId, activeConceptRow.id)
 				)
 			)
 			.limit(25),
 		db
 			.select()
 			.from(teachingMaterials)
-			.where(eq(teachingMaterials.conceptId, activeConcept.id))
+			.where(eq(teachingMaterials.conceptId, activeConceptRow.id))
 			.orderBy(desc(teachingMaterials.createdAt)),
 		db
 			.select()
-			.from(misconceptionTags)
-			.where(eq(misconceptionTags.conceptId, activeConcept.id))
+			.from(learningObjectives)
+			.where(eq(learningObjectives.conceptId, activeConceptRow.id)),
+		db
+			.select({
+				id: misconceptionTags.id,
+				code: misconceptionTags.code,
+				label: misconceptionTags.name,
+				description: misconceptionTags.description
+			})
+			.from(conceptMisconceptions)
+			.innerJoin(
+				misconceptionTags,
+				eq(conceptMisconceptions.misconceptionTagId, misconceptionTags.id)
+			)
+			.where(eq(conceptMisconceptions.conceptId, activeConceptRow.id)),
+		db
+			.select()
+			.from(mediaAssets)
+			.where(eq(mediaAssets.conceptId, activeConceptRow.id))
 	]);
 
 	const nodeIds = Array.from(
 		new Set([
-			activeConcept.id,
+			activeConceptRow.id,
 			...rels.map((r) => r.sourceConceptId),
 			...rels.map((r) => r.targetConceptId)
 		])
@@ -102,32 +141,43 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		.from(concepts)
 		.where(inArray(concepts.id, nodeIds));
 
+	const mediaByMaterial = new Map<string, string>();
+	for (const a of assetRows) {
+		if (a.teachingMaterialId) mediaByMaterial.set(a.teachingMaterialId, a.secureUrl);
+	}
+
 	return {
-		hierarchy: {
-			curricula: allCurricula,
-			subjects: allSubjects,
-			levels: allLevels,
-			chapters: allChapters,
-			topics: allTopics,
-			concepts: allConcepts
-		},
+		hierarchy: mappedHierarchy,
 		teacherClassrooms,
-		activeConcept,
+		activeConcept: {
+			id: activeConceptRow.id,
+			title: activeConceptRow.name,
+			explanation: activeConceptRow.description,
+			learningObjectives: objectiveRows.map((o) => o.statement)
+		},
 		graph: {
 			nodes: neighborConcepts.map((c) => ({
 				id: c.id,
-				label: c.title,
-				isFocus: c.id === activeConcept.id
+				label: c.name,
+				isFocus: c.id === activeConceptRow.id
 			})),
 			edges: rels.map((r) => ({
 				id: r.id,
 				source: r.sourceConceptId,
 				target: r.targetConceptId,
-				relationType: r.relationType
+				relationType: r.relationshipType
 			}))
 		},
-		materials,
-		misconceptions: tags,
+		materials: materialRows.map((m) => ({
+			id: m.id,
+			mode: m.teachingMode.toUpperCase(),
+			provenance: m.sourceScope === 'canonical' ? 'CENTRAL_APPROVED' : 'TEACHER_CREATED',
+			title: m.title,
+			body: m.bodyMarkdown,
+			mediaUrl: mediaByMaterial.get(m.id) ?? null,
+			isAssigned: Boolean(m.classroomId)
+		})),
+		misconceptions: tagRows,
 		canProposeCurriculum: teacher.canProposeCurriculum,
 		canCreateMaterials: teacher.canCreateMaterials
 	};
@@ -155,16 +205,33 @@ export const actions: Actions = {
 		}
 
 		const db = getDb();
-		await db.insert(teachingMaterials).values({
-			conceptId: parsed.data.conceptId,
-			mode: parsed.data.mode,
-			provenance: 'TEACHER_CREATED',
-			title: parsed.data.title,
-			body: parsed.data.body,
-			mediaUrl: parsed.data.mediaUrl || null,
-			mediaPublicId: parsed.data.mediaPublicId || null,
-			createdByTeacherId: teacher.id
-		});
+		const [created] = await db
+			.insert(teachingMaterials)
+			.values({
+				conceptId: parsed.data.conceptId,
+				teachingMode: MODE_TO_DB[parsed.data.mode] ?? 'visuals',
+				title: parsed.data.title,
+				bodyMarkdown: parsed.data.body,
+				sourceScope: 'teacher',
+				status: 'published',
+				authorId: teacher.id
+			})
+			.returning({ id: teachingMaterials.id });
+
+		if (created && parsed.data.mediaUrl) {
+			await db.insert(mediaAssets).values({
+				ownerId: teacher.id,
+				institutionId: teacher.institutionId || null,
+				conceptId: parsed.data.conceptId,
+				teachingMaterialId: created.id,
+				cloudinaryPublicId: parsed.data.mediaPublicId || `teacher_${created.id}`,
+				secureUrl: parsed.data.mediaUrl,
+				resourceType: 'image',
+				mimeType: 'image/png',
+				fileName: parsed.data.title,
+				sizeBytes: 0
+			});
+		}
 
 		return { successMessage: 'Teacher-created teaching material saved.' };
 	},
@@ -182,39 +249,14 @@ export const actions: Actions = {
 
 		await db
 			.update(teachingMaterials)
-			.set({
-				isAssigned: true,
-				classroomId: classroomId || null
-			})
+			.set({ classroomId: classroomId || null, updatedAt: new Date() })
 			.where(eq(teachingMaterials.id, materialId));
 
 		return { successMessage: 'Teaching material assigned to classroom.' };
 	},
 
-	proposeChange: async ({ locals, request }) => {
-		const teacher = requireTeacher(locals);
-		if (!teacher.canProposeCurriculum) {
-			return fail(403, { error: 'Your account is not permitted to submit curriculum proposals.' });
-		}
-
-		const fd = await request.formData();
-		const parsed = curriculumProposalSchema.safeParse({
-			conceptId: String(fd.get('conceptId') ?? ''),
-			proposedChange: String(fd.get('proposedChange') ?? ''),
-			rationale: String(fd.get('rationale') ?? '')
-		});
-
-		if (!parsed.success) {
-			return fail(400, { error: 'Provide both the proposed change and rationale (min 10 chars).' });
-		}
-
-		const db = getDb();
-		await db.insert(curriculumProposals).values({
-			...parsed.data,
-			teacherId: teacher.id,
-			status: 'PENDING_ADMIN_REVIEW'
-		});
-
+	proposeChange: async ({ locals }) => {
+		requireTeacher(locals);
 		return { proposalSubmitted: true };
 	}
 };

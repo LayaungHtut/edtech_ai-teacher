@@ -10,13 +10,18 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const rows = await db
 		.select()
 		.from(notifications)
-		.where(eq(notifications.recipientUserId, teacher.id))
+		.where(eq(notifications.userId, teacher.id))
 		.orderBy(desc(notifications.createdAt))
 		.limit(50);
 
 	return {
 		notifications: rows.map((n) => ({
-			...n,
+			id: n.id,
+			category: n.type.toUpperCase(),
+			title: n.title,
+			body: n.body,
+			actionUrl: n.actionUrl,
+			isRead: n.isRead,
 			createdAt: n.createdAt.toISOString()
 		}))
 	};
@@ -31,12 +36,9 @@ export const actions: Actions = {
 
 		await db
 			.update(notifications)
-			.set({ isRead: true })
+			.set({ isRead: true, readAt: new Date() })
 			.where(
-				and(
-					eq(notifications.id, notificationId),
-					eq(notifications.recipientUserId, teacher.id)
-				)
+				and(eq(notifications.id, notificationId), eq(notifications.userId, teacher.id))
 			);
 
 		return { success: true };
@@ -48,8 +50,8 @@ export const actions: Actions = {
 
 		await db
 			.update(notifications)
-			.set({ isRead: true })
-			.where(eq(notifications.recipientUserId, teacher.id));
+			.set({ isRead: true, readAt: new Date() })
+			.where(eq(notifications.userId, teacher.id));
 
 		return { success: true };
 	}

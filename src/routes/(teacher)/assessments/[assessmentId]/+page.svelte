@@ -135,7 +135,7 @@
 		title="Schedule &amp; Assignment"
 		subtitle="Availability windows, deadlines, and student targets are validated server-side."
 	>
-		<form method="POST" action="?/scheduleAndAssign" use:enhance class="grid gap-4 sm:grid-cols-2">
+		<form method="POST" action="?/scheduleAndAssign" {@attach enhance()} class="grid gap-4 sm:grid-cols-2">
 			<div>
 				<label for="availableFrom" class="block text-xs font-medium text-slate-700">
 					Available From
@@ -366,12 +366,12 @@
 							<form
 								method="POST"
 								action="?/updateQuestion"
-								use:enhance={() => {
+								{@attach enhance(() => {
 									return async ({ update }) => {
 										editingQuestionId = null;
 										await update();
 									};
-								}}
+								})}
 								class="space-y-3"
 							>
 								<input type="hidden" name="questionId" value={q.id} />
@@ -466,7 +466,7 @@
 								>
 									Edit
 								</button>
-								<form method="POST" action="?/deleteQuestion" use:enhance>
+								<form method="POST" action="?/deleteQuestion" {@attach enhance()}>
 									<input type="hidden" name="questionId" value={q.id} />
 									<button
 										type="submit"
@@ -476,7 +476,7 @@
 									</button>
 								</form>
 								{#if !q.teacherApproved}
-									<form method="POST" action="?/approveQuestion" use:enhance>
+									<form method="POST" action="?/approveQuestion" {@attach enhance()}>
 										<input type="hidden" name="questionId" value={q.id} />
 										<button
 											type="submit"
@@ -495,8 +495,8 @@
 	</Card>
 
 	<!-- Hidden Publish/Close Forms triggered by ConfirmDialog -->
-	<form bind:this={publishFormEl} method="POST" action="?/publish" use:enhance class="hidden"></form>
-	<form bind:this={closeFormEl} method="POST" action="?/close" use:enhance class="hidden"></form>
+	<form bind:this={publishFormEl} method="POST" action="?/publish" {@attach enhance()} class="hidden"></form>
+	<form bind:this={closeFormEl} method="POST" action="?/close" {@attach enhance()} class="hidden"></form>
 
 	<ConfirmDialog
 		open={confirmAction === 'publish'}

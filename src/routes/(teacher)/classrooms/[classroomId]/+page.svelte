@@ -88,7 +88,7 @@
 
 	{#if showEditClassroom}
 		<Card title="Edit Classroom Details">
-			<form method="POST" action="?/updateClassroom" use:enhance class="grid gap-4 sm:grid-cols-2">
+			<form method="POST" action="?/updateClassroom" {@attach enhance()} class="grid gap-4 sm:grid-cols-2">
 				<div>
 					<label for="edit-name" class="block text-xs font-medium text-slate-700">Name</label>
 					<input
@@ -158,7 +158,7 @@
 							<p class="text-xs text-slate-500">{req.email}</p>
 						</div>
 						<div class="flex gap-2">
-							<form method="POST" action="?/reviewRequest" use:enhance>
+							<form method="POST" action="?/reviewRequest" {@attach enhance()}>
 								<input type="hidden" name="requestId" value={req.requestId} />
 								<input type="hidden" name="decision" value="APPROVED" />
 								<button
@@ -168,7 +168,7 @@
 									Approve
 								</button>
 							</form>
-							<form method="POST" action="?/reviewRequest" use:enhance>
+							<form method="POST" action="?/reviewRequest" {@attach enhance()}>
 								<input type="hidden" name="requestId" value={req.requestId} />
 								<input type="hidden" name="decision" value="REJECTED" />
 								<button
@@ -190,7 +190,7 @@
 		title="Enrolled Students ({data.roster.length})"
 		subtitle="Add institution students directly or share invite code {data.classroom.inviteCode}."
 	>
-		<form method="POST" action="?/addStudent" use:enhance class="mb-4 flex flex-wrap gap-2">
+		<form method="POST" action="?/addStudent" {@attach enhance()} class="mb-4 flex flex-wrap gap-2">
 			<input
 				name="email"
 				type="email"
@@ -279,7 +279,7 @@
 								{group.studentIds.length} member(s)
 							</p>
 						</div>
-						<form method="POST" action="?/deleteGroup" use:enhance>
+						<form method="POST" action="?/deleteGroup" {@attach enhance()}>
 							<input type="hidden" name="groupId" value={group.id} />
 							<button type="submit" class="text-xs text-[#DC2626] hover:underline">Delete</button>
 						</form>
@@ -288,7 +288,7 @@
 			</div>
 		{/if}
 
-		<form method="POST" action="?/createGroup" use:enhance class="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+		<form method="POST" action="?/createGroup" {@attach enhance()} class="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
 			<input
 				name="name"
 				required
@@ -348,7 +348,7 @@
 			</div>
 
 			{#if data.selectedOverrideStudentId && data.hasStudentOverride}
-				<form method="POST" action="?/resetStudentOverride" use:enhance>
+				<form method="POST" action="?/resetStudentOverride" {@attach enhance()}>
 					<input type="hidden" name="studentId" value={data.selectedOverrideStudentId} />
 					<button
 						type="submit"
@@ -360,7 +360,7 @@
 			{/if}
 		</div>
 
-		<form method="POST" action="?/updateSettings" use:enhance class="grid gap-5 sm:grid-cols-2">
+		<form method="POST" action="?/updateSettings" {@attach enhance()} class="grid gap-5 sm:grid-cols-2">
 			<input type="hidden" name="studentId" value={data.selectedOverrideStudentId} />
 
 			<div>
@@ -507,7 +507,7 @@
 	</Card>
 
 	<!-- Hidden Remove Student Form triggered by ConfirmDialog -->
-	<form bind:this={removeFormEl} method="POST" action="?/removeStudent" use:enhance class="hidden">
+	<form bind:this={removeFormEl} method="POST" action="?/removeStudent" {@attach enhance()} class="hidden">
 		<input type="hidden" name="studentId" value={pendingRemoveStudent?.id ?? ''} />
 	</form>
 

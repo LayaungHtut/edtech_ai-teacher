@@ -17,7 +17,7 @@
 			</p>
 		</div>
 		{#if data.notifications.some((n) => !n.isRead)}
-			<form method="POST" action="?/markAllRead" use:enhance>
+			<form method="POST" action="?/markAllRead" {@attach enhance()}>
 				<button
 					type="submit"
 					class="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -55,7 +55,7 @@
 								<a href={n.actionUrl} class="font-medium text-[#4F46E5] hover:underline">Open →</a>
 							{/if}
 							{#if !n.isRead}
-								<form method="POST" action="?/markRead" use:enhance>
+								<form method="POST" action="?/markRead" {@attach enhance()}>
 									<input type="hidden" name="notificationId" value={n.id} />
 									<button type="submit" class="text-slate-500 hover:text-slate-800">
 										Mark read

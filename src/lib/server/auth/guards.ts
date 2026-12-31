@@ -1,20 +1,16 @@
 import { error, redirect } from '@sveltejs/kit';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import {
 	assessments,
-	classroomEnrollments,
+	classroomMemberships,
 	classrooms,
 	getDb,
-	interventions,
+	interventionRecords,
 	type AppDatabase
 } from '../db';
 
 export type AuthenticatedTeacher = NonNullable<App.Locals['user']>;
 
-/**
- * Requires an authenticated teacher user in `locals`.
- * Redirects page loads to /login or throws 401 for API routes.
- */
 export function requireTeacher(
 	locals: App.Locals,
 	options: { isApi?: boolean } = {}
@@ -38,49 +34,85 @@ export function requireTeacher(
 }
 
 /**
+ * Returns IDs of all classrooms where this teacher is lead_teacher, co_teacher, or creator.
+ */
+export async function getTeacherClassroomIds(
+	teacherId: string,
+	db: AppDatabase = getDb()
+): Promise<string[]> {
+	const [createdRows, membershipRows] = await Promise.all([
+		db
+			.select({ id: classrooms.id })
+			.from(classrooms)
+			.where(eq(classrooms.createdBy, teacherId)),
+		db
+			.select({ id: classroomMemberships.classroomId })
+			.from(classroomMemberships)
+			.where(
+				and(
+					eq(classroomMemberships.userId, teacherId),
+					eq(classroomMemberships.status, 'active'),
+					inArray(classroomMemberships.role, ['lead_teacher', 'co_teacher'])
+				)
+			)
+	]);
+
+	return Array.from(new Set([...createdRows.map((r) => r.id), ...membershipRows.map((r) => r.id)]));
+}
+
+/**
  * Anti-IDOR classroom ownership guard.
- * Verifies the classroom exists and belongs to the requesting teacher.
  */
 export async function requireClassroomOwner(
 	teacherId: string,
 	classroomId: string,
 	db: AppDatabase = getDb()
 ) {
+	const ownedIds = await getTeacherClassroomIds(teacherId, db);
+	if (!ownedIds.includes(classroomId)) {
+		throw error(403, 'You do not have access to this classroom.');
+	}
+
 	const rows = await db
 		.select()
 		.from(classrooms)
-		.where(and(eq(classrooms.id, classroomId), eq(classrooms.teacherId, teacherId)))
+		.where(eq(classrooms.id, classroomId))
 		.limit(1);
 
 	const classroom = rows[0];
 	if (!classroom) {
-		throw error(403, 'You do not have access to this classroom.');
+		throw error(404, 'Classroom not found.');
 	}
-
 	return classroom;
 }
 
 /**
  * Anti-IDOR student access guard.
- * Verifies the target student is enrolled in at least one classroom owned by the requesting teacher.
+ * Verifies student is enrolled in at least one classroom owned by this teacher.
  */
 export async function requireStudentAccess(
 	teacherId: string,
 	studentId: string,
 	db: AppDatabase = getDb()
 ) {
+	const ownedIds = await getTeacherClassroomIds(teacherId, db);
+	if (ownedIds.length === 0) {
+		throw error(403, 'You do not have access to this student.');
+	}
+
 	const rows = await db
 		.select({
 			classroomId: classrooms.id,
 			classroomName: classrooms.name,
-			enrollmentId: classroomEnrollments.id
+			membershipId: classroomMemberships.id
 		})
-		.from(classroomEnrollments)
-		.innerJoin(classrooms, eq(classroomEnrollments.classroomId, classrooms.id))
+		.from(classroomMemberships)
+		.innerJoin(classrooms, eq(classroomMemberships.classroomId, classrooms.id))
 		.where(
 			and(
-				eq(classroomEnrollments.studentId, studentId),
-				eq(classrooms.teacherId, teacherId)
+				eq(classroomMemberships.userId, studentId),
+				eq(classroomMemberships.role, 'student'),
+				inArray(classroomMemberships.classroomId, ownedIds)
 			)
 		);
 
@@ -99,10 +131,21 @@ export async function requireAssessmentOwner(
 	assessmentId: string,
 	db: AppDatabase = getDb()
 ) {
+	const ownedClassroomIds = await getTeacherClassroomIds(teacherId, db);
 	const rows = await db
 		.select()
 		.from(assessments)
-		.where(and(eq(assessments.id, assessmentId), eq(assessments.teacherId, teacherId)))
+		.where(
+			and(
+				eq(assessments.id, assessmentId),
+				ownedClassroomIds.length > 0
+					? or(
+							eq(assessments.authorId, teacherId),
+							inArray(assessments.classroomId, ownedClassroomIds)
+						)
+					: eq(assessments.authorId, teacherId)
+			)
+		)
 		.limit(1);
 
 	const assessment = rows[0];
@@ -121,10 +164,21 @@ export async function requireInterventionOwner(
 	interventionId: string,
 	db: AppDatabase = getDb()
 ) {
+	const ownedClassroomIds = await getTeacherClassroomIds(teacherId, db);
 	const rows = await db
 		.select()
-		.from(interventions)
-		.where(and(eq(interventions.id, interventionId), eq(interventions.teacherId, teacherId)))
+		.from(interventionRecords)
+		.where(
+			and(
+				eq(interventionRecords.id, interventionId),
+				ownedClassroomIds.length > 0
+					? or(
+							eq(interventionRecords.createdBy, teacherId),
+							inArray(interventionRecords.classroomId, ownedClassroomIds)
+						)
+					: eq(interventionRecords.createdBy, teacherId)
+			)
+		)
 		.limit(1);
 
 	const item = rows[0];

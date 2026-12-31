@@ -1,10 +1,10 @@
 /**
- * Local Drizzle ORM definitions for tables read/written by edtech_ai_teacher.
+ * Canonical-compatible local Drizzle ORM definitions for tables read/written by edtech_ai_teacher.
  *
  * GOVERNANCE NOTICE:
  * - edtech_ai_admin owns the canonical Neon PostgreSQL schema and all production migrations.
  * - Do NOT run `db:push` or `db:migrate` against production from this repository.
- * - Keep column/enum names aligned 1:1 with the canonical Admin contract when published.
+ * - Every table, column, and enum below mirrors the canonical schema in edtech_ai_admin 1:1.
  */
 
 import {
@@ -12,361 +12,472 @@ import {
 	pgEnum,
 	uuid,
 	text,
-	integer,
 	boolean,
+	integer,
+	numeric,
 	timestamp,
-	doublePrecision,
 	jsonb,
+	primaryKey,
 	uniqueIndex,
 	index
 } from 'drizzle-orm/pg-core';
 
-// --- Shared Enums ---
+// --- Canonical Enums ---
 
-export const userRoleEnum = pgEnum('user_role', ['admin', 'lead_teacher', 'teacher', 'student']);
+export const userStatusEnum = pgEnum('user_status', [
+	'active',
+	'suspended',
+	'pending_verification',
+	'deactivated'
+]);
+export const appScopeEnum = pgEnum('app_scope', ['admin', 'teacher', 'student']);
+export const institutionTypeEnum = pgEnum('institution_type', [
+	'school',
+	'district',
+	'university',
+	'academy',
+	'other'
+]);
+export const institutionStatusEnum = pgEnum('institution_status', [
+	'active',
+	'inactive',
+	'suspended'
+]);
+export const institutionMemberRoleEnum = pgEnum('institution_member_role', [
+	'institution_admin',
+	'teacher',
+	'student',
+	'staff'
+]);
+export const membershipStatusEnum = pgEnum('membership_status', [
+	'active',
+	'invited',
+	'suspended',
+	'left'
+]);
 
-export const conceptRelationTypeEnum = pgEnum('concept_relation_type', [
+export const lifecycleStatusEnum = pgEnum('lifecycle_status', [
+	'draft',
+	'in_review',
+	'published',
+	'unpublished',
+	'archived'
+]);
+export const difficultyLevelEnum = pgEnum('difficulty_level', [
+	'foundational',
+	'intermediate',
+	'advanced',
+	'mastery'
+]);
+export const conceptRelationshipTypeEnum = pgEnum('concept_relationship_type', [
 	'PARENT_CHILD',
 	'PREREQUISITE',
 	'RELATED_CONCEPT',
 	'BUILDS_UPON',
 	'COMMON_CONFUSION'
 ]);
+export const bloomLevelEnum = pgEnum('bloom_level', [
+	'remember',
+	'understand',
+	'apply',
+	'analyze',
+	'evaluate',
+	'create'
+]);
+
+export const classroomStatusEnum = pgEnum('classroom_status', ['active', 'archived']);
+export const classroomRoleEnum = pgEnum('classroom_role', [
+	'lead_teacher',
+	'co_teacher',
+	'student'
+]);
+export const classroomMembershipStatusEnum = pgEnum('classroom_membership_status', [
+	'active',
+	'invited',
+	'dropped'
+]);
 
 export const teachingModeEnum = pgEnum('teaching_mode', [
-	'VISUALS',
-	'REAL_LIFE_EXAMPLES',
-	'STEP_BY_STEP',
-	'DERIVATION',
-	'EXAMPLE_PROBLEMS'
+	'visuals',
+	'real_life_examples',
+	'step_by_step',
+	'derivation',
+	'example_problems'
 ]);
-
-export const contentProvenanceEnum = pgEnum('content_provenance', [
-	'CENTRAL_APPROVED',
-	'TEACHER_CREATED'
+export const contentFormatEnum = pgEnum('content_format', [
+	'markdown',
+	'rich_text',
+	'math_latex',
+	'worked_example',
+	'diagram',
+	'video',
+	'interactive'
 ]);
-
-export const enrollmentStatusEnum = pgEnum('enrollment_status', [
-	'OPEN',
-	'INVITE_ONLY',
-	'CLOSED'
+export const contentSourceScopeEnum = pgEnum('content_source_scope', ['canonical', 'teacher']);
+export const mediaResourceTypeEnum = pgEnum('media_resource_type', ['image', 'video', 'raw']);
+export const mediaStatusEnum = pgEnum('media_status', ['active', 'archived', 'deleted']);
+export const misconceptionCategoryEnum = pgEnum('misconception_category', [
+	'conceptual',
+	'procedural',
+	'computational',
+	'reading',
+	'transfer'
 ]);
-
-export const enrollmentRequestStatusEnum = pgEnum('enrollment_request_status', [
-	'PENDING',
-	'APPROVED',
-	'REJECTED'
-]);
-
-export const practiceModeEnum = pgEnum('practice_mode', [
-	'EXPLAIN_TO_AI',
-	'DERIVATION',
-	'UNSEEN_QUIZZES',
-	'TEACH_BACK'
-]);
+export const severityLevelEnum = pgEnum('severity_level', ['low', 'medium', 'high']);
 
 export const assessmentTypeEnum = pgEnum('assessment_type', [
-	'MCQ',
-	'DIAGNOSTIC',
-	'TOPIC_QUIZ',
-	'TIMED',
-	'PRACTICE',
-	'RETENTION'
+	'diagnostic',
+	'formative',
+	'summative',
+	'practice_check',
+	'retention_check'
+]);
+export const questionTypeEnum = pgEnum('question_type', [
+	'mcq_single',
+	'mcq_multi',
+	'numeric',
+	'short_answer',
+	'step_proof',
+	'true_false'
+]);
+export const assignmentStatusEnum = pgEnum('assignment_status', ['scheduled', 'open', 'closed']);
+export const attemptStatusEnum = pgEnum('attempt_status', [
+	'in_progress',
+	'submitted',
+	'graded',
+	'abandoned'
 ]);
 
-export const assessmentStatusEnum = pgEnum('assessment_status', [
-	'DRAFT',
-	'SCHEDULED',
-	'PUBLISHED',
-	'CLOSED',
-	'ARCHIVED'
+export const masteryStateEnum = pgEnum('mastery_state', [
+	'not_started',
+	'struggling',
+	'developing',
+	'proficient',
+	'mastered',
+	'decaying'
 ]);
-
-export const difficultyEnum = pgEnum('difficulty_level', ['EASY', 'MEDIUM', 'HARD', 'CHALLENGE']);
-
-export const errorCategoryEnum = pgEnum('error_category', [
-	'CONCEPTUAL_GAP',
-	'MISUNDERSTANDING_OF_QUESTION',
-	'MINOR_MISTAKE',
-	'RAN_OUT_OF_TIME'
+export const mistakeSourceTypeEnum = pgEnum('mistake_source_type', [
+	'assessment',
+	'practice',
+	'retention'
 ]);
-
-export const confidenceLevelEnum = pgEnum('confidence_level', [
-	'GUESSING',
-	'SOMEWHAT_SURE',
-	'SURE'
+export const practiceModeEnum = pgEnum('practice_mode', [
+	'adaptive',
+	'remediation',
+	'drill',
+	'mixed_review'
 ]);
-
-export const mistakeStatusEnum = pgEnum('mistake_status', [
-	'ACTIVE',
-	'IMPROVING',
-	'AWAITING_VERIFICATION',
-	'RESOLVED',
-	'NEEDS_REVIEW_AGAIN'
+export const practiceSessionStatusEnum = pgEnum('practice_session_status', [
+	'active',
+	'completed',
+	'abandoned'
 ]);
-
+export const hintSourceEnum = pgEnum('hint_source', ['authored', 'ai_generated']);
+export const learningEventTypeEnum = pgEnum('learning_event_type', [
+	'content_view',
+	'practice_start',
+	'practice_complete',
+	'assessment_submit',
+	'hint_request',
+	'retention_review',
+	'login'
+]);
+export const retentionStatusEnum = pgEnum('retention_status', [
+	'scheduled',
+	'due',
+	'overdue',
+	'paused'
+]);
+export const interventionTriggerEnum = pgEnum('intervention_trigger', [
+	'manual',
+	'mastery_drop',
+	'repeated_misconception',
+	'retention_failure'
+]);
 export const interventionStatusEnum = pgEnum('intervention_status', [
-	'OPEN',
-	'REVIEWED',
-	'IN_PROGRESS',
-	'RESOLVED'
+	'open',
+	'in_progress',
+	'resolved',
+	'dismissed'
+]);
+export const settingCategoryEnum = pgEnum('setting_category', [
+	'registration',
+	'academic',
+	'assessment',
+	'hints',
+	'practice',
+	'retention',
+	'ai',
+	'files',
+	'notifications',
+	'security'
 ]);
 
-// --- 1. Users, Roles, Sessions & Institutions ---
-
-export const institutions = pgTable('institutions', {
-	id: uuid('id').defaultRandom().primaryKey(),
-	name: text('name').notNull(),
-	slug: text('slug').notNull().unique(),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
-});
+// --- 1. Identity & Institutions ---
 
 export const users = pgTable(
 	'users',
 	{
 		id: uuid('id').defaultRandom().primaryKey(),
-		institutionId: uuid('institution_id')
-			.notNull()
-			.references(() => institutions.id),
 		email: text('email').notNull(),
-		fullName: text('full_name').notNull(),
 		passwordHash: text('password_hash').notNull(),
-		role: userRoleEnum('role').notNull(),
-		canCreateClassrooms: boolean('can_create_classrooms').notNull().default(true),
-		canProposeCurriculum: boolean('can_propose_curriculum').notNull().default(true),
-		canCreateMaterials: boolean('can_create_materials').notNull().default(true),
-		isActive: boolean('is_active').notNull().default(true),
-		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+		status: userStatusEnum('status').notNull().default('active'),
+		emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+		lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+		suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+		suspendedReason: text('suspended_reason'),
+		failedLoginAttempts: integer('failed_login_attempts').notNull().default(0),
+		lockedUntil: timestamp('locked_until', { withTimezone: true }),
+		passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [uniqueIndex('users_email_idx').on(table.email)]
+	(table) => [uniqueIndex('users_email_unique_idx').on(table.email)]
 );
+
+export const profiles = pgTable(
+	'profiles',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		firstName: text('first_name').notNull().default(''),
+		lastName: text('last_name').notNull().default(''),
+		displayName: text('display_name').notNull(),
+		avatarUrl: text('avatar_url'),
+		phone: text('phone'),
+		locale: text('locale').notNull().default('en-US'),
+		timezone: text('timezone').notNull().default('UTC'),
+		bio: text('bio'),
+		metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [uniqueIndex('profiles_user_id_unique_idx').on(table.userId)]
+);
+
+export const roles = pgTable(
+	'roles',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		slug: text('slug').notNull(),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		scope: appScopeEnum('scope').notNull(),
+		hierarchyRank: integer('hierarchy_rank').notNull().default(10),
+		isSystem: boolean('is_system').notNull().default(true)
+	},
+	(table) => [uniqueIndex('roles_slug_unique_idx').on(table.slug)]
+);
+
+export const institutions = pgTable(
+	'institutions',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		name: text('name').notNull(),
+		slug: text('slug').notNull(),
+		type: institutionTypeEnum('type').notNull().default('school'),
+		status: institutionStatusEnum('status').notNull().default('active')
+	},
+	(table) => [uniqueIndex('institutions_slug_unique_idx').on(table.slug)]
+);
+
+export const userRoles = pgTable('user_roles', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	userId: uuid('user_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	roleId: uuid('role_id')
+		.notNull()
+		.references(() => roles.id, { onDelete: 'restrict' }),
+	institutionId: uuid('institution_id').references(() => institutions.id, {
+		onDelete: 'cascade'
+	}),
+	assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+	expiresAt: timestamp('expires_at', { withTimezone: true })
+});
+
+export const institutionMemberships = pgTable('institution_memberships', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	institutionId: uuid('institution_id')
+		.notNull()
+		.references(() => institutions.id, { onDelete: 'cascade' }),
+	userId: uuid('user_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	memberRole: institutionMemberRoleEnum('member_role').notNull().default('student'),
+	status: membershipStatusEnum('status').notNull().default('active'),
+	joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow()
+});
 
 export const sessions = pgTable(
 	'sessions',
 	{
-		id: text('id').primaryKey(), // SHA-256 hash of session token per shared session contract
+		id: uuid('id').defaultRandom().primaryKey(),
 		userId: uuid('user_id')
 			.notNull()
 			.references(() => users.id, { onDelete: 'cascade' }),
+		tokenHash: text('token_hash').notNull(),
+		appScope: appScopeEnum('app_scope').notNull().default('teacher'),
+		ipAddress: text('ip_address'),
+		userAgent: text('user_agent'),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		revokedAt: timestamp('revoked_at', { withTimezone: true }),
-		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+		revokedReason: text('revoked_reason'),
+		lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [index('sessions_user_id_idx').on(table.userId)]
+	(table) => [uniqueIndex('sessions_token_hash_unique_idx').on(table.tokenHash)]
 );
 
-// --- 2. Curriculum Hierarchy & Concept Graph ---
+// --- 2. Academic / Curriculum Hierarchy ---
 
 export const curricula = pgTable('curricula', {
 	id: uuid('id').defaultRandom().primaryKey(),
-	institutionId: uuid('institution_id').references(() => institutions.id),
-	name: text('name').notNull(),
 	code: text('code').notNull(),
-	description: text('description'),
-	isActive: boolean('is_active').notNull().default(true),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	name: text('name').notNull(),
+	description: text('description').notNull().default(''),
+	institutionId: uuid('institution_id').references(() => institutions.id),
+	status: lifecycleStatusEnum('status').notNull().default('draft'),
+	version: integer('version').notNull().default(1)
+});
+
+export const academicLevels = pgTable('academic_levels', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	curriculumId: uuid('curriculum_id').references(() => curricula.id, { onDelete: 'cascade' }),
+	code: text('code').notNull(),
+	name: text('name').notNull(),
+	sortOrder: integer('sort_order').notNull().default(0),
+	isActive: boolean('is_active').notNull().default(true)
 });
 
 export const subjects = pgTable('subjects', {
 	id: uuid('id').defaultRandom().primaryKey(),
 	curriculumId: uuid('curriculum_id')
 		.notNull()
-		.references(() => curricula.id),
+		.references(() => curricula.id, { onDelete: 'cascade' }),
+	code: text('code').notNull(),
 	name: text('name').notNull(),
-	code: text('code').notNull()
-});
-
-export const academicLevels = pgTable('academic_levels', {
-	id: uuid('id').defaultRandom().primaryKey(),
-	subjectId: uuid('subject_id')
-		.notNull()
-		.references(() => subjects.id),
-	name: text('name').notNull(),
-	sortOrder: integer('sort_order').notNull().default(0)
+	description: text('description').notNull().default(''),
+	sortOrder: integer('sort_order').notNull().default(0),
+	status: lifecycleStatusEnum('status').notNull().default('draft')
 });
 
 export const chapters = pgTable('chapters', {
 	id: uuid('id').defaultRandom().primaryKey(),
+	subjectId: uuid('subject_id')
+		.notNull()
+		.references(() => subjects.id, { onDelete: 'cascade' }),
 	academicLevelId: uuid('academic_level_id')
 		.notNull()
-		.references(() => academicLevels.id),
+		.references(() => academicLevels.id, { onDelete: 'restrict' }),
+	code: text('code').notNull(),
 	title: text('title').notNull(),
-	sortOrder: integer('sort_order').notNull().default(0)
+	description: text('description').notNull().default(''),
+	sortOrder: integer('sort_order').notNull().default(0),
+	status: lifecycleStatusEnum('status').notNull().default('draft')
 });
 
 export const topics = pgTable('topics', {
 	id: uuid('id').defaultRandom().primaryKey(),
 	chapterId: uuid('chapter_id')
 		.notNull()
-		.references(() => chapters.id),
+		.references(() => chapters.id, { onDelete: 'cascade' }),
+	code: text('code').notNull(),
 	title: text('title').notNull(),
-	sortOrder: integer('sort_order').notNull().default(0)
+	description: text('description').notNull().default(''),
+	sortOrder: integer('sort_order').notNull().default(0),
+	status: lifecycleStatusEnum('status').notNull().default('draft')
 });
 
 export const concepts = pgTable('concepts', {
 	id: uuid('id').defaultRandom().primaryKey(),
 	topicId: uuid('topic_id')
 		.notNull()
-		.references(() => topics.id),
-	title: text('title').notNull(),
-	summary: text('summary').notNull(),
-	explanation: text('explanation').notNull(),
-	learningObjectives: jsonb('learning_objectives').$type<string[]>().notNull().default([]),
+		.references(() => topics.id, { onDelete: 'cascade' }),
+	code: text('code').notNull(),
+	name: text('name').notNull(),
+	slug: text('slug').notNull(),
+	description: text('description').notNull().default(''),
+	difficulty: difficultyLevelEnum('difficulty').notNull().default('foundational'),
+	estimatedMinutes: integer('estimated_minutes').notNull().default(15),
+	status: lifecycleStatusEnum('status').notNull().default('draft'),
 	sortOrder: integer('sort_order').notNull().default(0)
 });
 
-export const conceptRelationships = pgTable(
-	'concept_relationships',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		sourceConceptId: uuid('source_concept_id')
-			.notNull()
-			.references(() => concepts.id),
-		targetConceptId: uuid('target_concept_id')
-			.notNull()
-			.references(() => concepts.id),
-		relationType: conceptRelationTypeEnum('relation_type').notNull(),
-		notes: text('notes')
-	},
-	(table) => [
-		index('concept_rel_source_idx').on(table.sourceConceptId),
-		index('concept_rel_target_idx').on(table.targetConceptId)
-	]
-);
+export const conceptRelationships = pgTable('concept_relationships', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	sourceConceptId: uuid('source_concept_id')
+		.notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	targetConceptId: uuid('target_concept_id')
+		.notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	relationshipType: conceptRelationshipTypeEnum('relationship_type').notNull(),
+	strength: numeric('strength', { precision: 4, scale: 3 }).notNull().default('1.000'),
+	notes: text('notes')
+});
 
-export const curriculumProposals = pgTable('curriculum_proposals', {
+export const learningObjectives = pgTable('learning_objectives', {
 	id: uuid('id').defaultRandom().primaryKey(),
 	conceptId: uuid('concept_id')
 		.notNull()
-		.references(() => concepts.id),
-	teacherId: uuid('teacher_id')
-		.notNull()
-		.references(() => users.id),
-	proposedChange: text('proposed_change').notNull(),
-	rationale: text('rationale').notNull(),
-	status: text('status').notNull().default('PENDING_ADMIN_REVIEW'),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	code: text('code').notNull(),
+	statement: text('statement').notNull(),
+	bloomLevel: bloomLevelEnum('bloom_level').notNull().default('understand'),
+	sortOrder: integer('sort_order').notNull().default(0)
 });
 
-// --- 3. Five Teaching Modes ---
+// --- 3. Classrooms & Settings ---
 
-export const teachingMaterials = pgTable(
-	'teaching_materials',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		conceptId: uuid('concept_id')
-			.notNull()
-			.references(() => concepts.id),
-		mode: teachingModeEnum('mode').notNull(),
-		provenance: contentProvenanceEnum('provenance').notNull().default('TEACHER_CREATED'),
-		title: text('title').notNull(),
-		body: text('body').notNull(),
-		mediaUrl: text('media_url'),
-		mediaPublicId: text('media_public_id'),
-		createdByTeacherId: uuid('created_by_teacher_id').references(() => users.id),
-		classroomId: uuid('classroom_id'),
-		isAssigned: boolean('is_assigned').notNull().default(false),
-		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
-	},
-	(table) => [index('teaching_materials_concept_idx').on(table.conceptId)]
-);
+export const classrooms = pgTable('classrooms', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	institutionId: uuid('institution_id')
+		.notNull()
+		.references(() => institutions.id, { onDelete: 'cascade' }),
+	curriculumId: uuid('curriculum_id').references(() => curricula.id, { onDelete: 'set null' }),
+	subjectId: uuid('subject_id').references(() => subjects.id, { onDelete: 'set null' }),
+	academicLevelId: uuid('academic_level_id').references(() => academicLevels.id, {
+		onDelete: 'set null'
+	}),
+	name: text('name').notNull(),
+	code: text('code').notNull(),
+	term: text('term'),
+	status: classroomStatusEnum('status').notNull().default('active'),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
 
-// --- 4. Classrooms, Enrollments, Groups & Adjustable Friction Settings ---
-
-export const classrooms = pgTable(
-	'classrooms',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		institutionId: uuid('institution_id')
-			.notNull()
-			.references(() => institutions.id),
-		teacherId: uuid('teacher_id')
-			.notNull()
-			.references(() => users.id),
-		curriculumId: uuid('curriculum_id')
-			.notNull()
-			.references(() => curricula.id),
-		subjectId: uuid('subject_id')
-			.notNull()
-			.references(() => subjects.id),
-		academicLevelId: uuid('academic_level_id')
-			.notNull()
-			.references(() => academicLevels.id),
-		name: text('name').notNull(),
-		description: text('description').default(''),
-		academicPeriod: text('academic_period').notNull(),
-		enrollmentStatus: enrollmentStatusEnum('enrollment_status').notNull().default('INVITE_ONLY'),
-		inviteCode: text('invite_code').notNull().unique(),
-		isArchived: boolean('is_archived').notNull().default(false),
-		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
-	},
-	(table) => [index('classrooms_teacher_idx').on(table.teacherId)]
-);
-
-export const classroomEnrollments = pgTable(
-	'classroom_enrollments',
+export const classroomMemberships = pgTable(
+	'classroom_memberships',
 	{
 		id: uuid('id').defaultRandom().primaryKey(),
 		classroomId: uuid('classroom_id')
 			.notNull()
 			.references(() => classrooms.id, { onDelete: 'cascade' }),
-		studentId: uuid('student_id')
+		userId: uuid('user_id')
 			.notNull()
-			.references(() => users.id),
-		isActive: boolean('is_active').notNull().default(true),
-		enrolledAt: timestamp('enrolled_at', { withTimezone: true }).defaultNow().notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		role: classroomRoleEnum('role').notNull().default('student'),
+		status: classroomMembershipStatusEnum('status').notNull().default('active'),
+		enrolledAt: timestamp('enrolled_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [
-		uniqueIndex('classroom_enrollments_unique_idx').on(table.classroomId, table.studentId),
-		index('classroom_enrollments_student_idx').on(table.studentId)
-	]
+	(table) => [uniqueIndex('classroom_memberships_unique_idx').on(table.classroomId, table.userId)]
 );
-
-export const enrollmentRequests = pgTable('enrollment_requests', {
-	id: uuid('id').defaultRandom().primaryKey(),
-	classroomId: uuid('classroom_id')
-		.notNull()
-		.references(() => classrooms.id, { onDelete: 'cascade' }),
-	studentId: uuid('student_id')
-		.notNull()
-		.references(() => users.id),
-	status: enrollmentRequestStatusEnum('status').notNull().default('PENDING'),
-	requestedAt: timestamp('requested_at', { withTimezone: true }).defaultNow().notNull(),
-	reviewedAt: timestamp('reviewed_at', { withTimezone: true })
-});
-
-export const classroomGroups = pgTable('classroom_groups', {
-	id: uuid('id').defaultRandom().primaryKey(),
-	classroomId: uuid('classroom_id')
-		.notNull()
-		.references(() => classrooms.id, { onDelete: 'cascade' }),
-	name: text('name').notNull(),
-	description: text('description').default(''),
-	studentIds: jsonb('student_ids').$type<string[]>().notNull().default([]),
-	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
-});
 
 export interface FrictionSettingsPayload {
 	assessmentDurationMinutes: number;
 	questionCount: number;
 	difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'CHALLENGE';
 	hintsEnabled: boolean;
-	maxHintLevel: 1 | 2 | 3; // 1: Minimum, 2: Partial, 3: Full
+	maxHintLevel: 1 | 2 | 3;
 	practiceModes: ('EXPLAIN_TO_AI' | 'DERIVATION' | 'UNSEEN_QUIZZES' | 'TEACH_BACK')[];
 	retentionIntervalDays: number;
 	aiTutorEnabled: boolean;
 }
-
-export const platformSettings = pgTable('platform_settings', {
-	id: uuid('id').defaultRandom().primaryKey(),
-	institutionId: uuid('institution_id')
-		.notNull()
-		.references(() => institutions.id),
-	defaults: jsonb('defaults').$type<FrictionSettingsPayload>().notNull(),
-	lockedKeys: jsonb('locked_keys').$type<(keyof FrictionSettingsPayload)[]>().notNull().default([]),
-	maxAllowedHintLevel: integer('max_allowed_hint_level').notNull().default(3),
-	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
-});
 
 export const classroomSettings = pgTable(
 	'classroom_settings',
@@ -375,292 +486,370 @@ export const classroomSettings = pgTable(
 		classroomId: uuid('classroom_id')
 			.notNull()
 			.references(() => classrooms.id, { onDelete: 'cascade' }),
-		overrides: jsonb('overrides').$type<Partial<FrictionSettingsPayload>>().notNull().default({}),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+		settingsJson: jsonb('settings_json').$type<Record<string, unknown>>().notNull().default({}),
+		updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [uniqueIndex('classroom_settings_classroom_idx').on(table.classroomId)]
+	(table) => [uniqueIndex('classroom_settings_classroom_unique_idx').on(table.classroomId)]
 );
 
-export const studentSettingOverrides = pgTable(
-	'student_setting_overrides',
+export const studentSettings = pgTable(
+	'student_settings',
 	{
 		id: uuid('id').defaultRandom().primaryKey(),
-		classroomId: uuid('classroom_id')
-			.notNull()
-			.references(() => classrooms.id, { onDelete: 'cascade' }),
 		studentId: uuid('student_id')
 			.notNull()
-			.references(() => users.id),
-		overrides: jsonb('overrides').$type<Partial<FrictionSettingsPayload>>().notNull().default({}),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		settingsJson: jsonb('settings_json').$type<Record<string, unknown>>().notNull().default({}),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [
-		uniqueIndex('student_settings_unique_idx').on(table.classroomId, table.studentId)
-	]
+	(table) => [uniqueIndex('student_settings_student_unique_idx').on(table.studentId)]
 );
 
-// --- 5. Misconceptions, Assessments, Questions, Attempts & Responses ---
+export const platformSettings = pgTable('platform_settings', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	category: settingCategoryEnum('category').notNull(),
+	key: text('key').notNull(),
+	valueJson: jsonb('value_json').$type<unknown>().notNull(),
+	allowClassroomOverride: boolean('allow_classroom_override').notNull().default(false),
+	allowStudentOverride: boolean('allow_student_override').notNull().default(false),
+	description: text('description'),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
 
-export const misconceptionTags = pgTable('misconception_tags', {
+// --- 4. Content, Five Teaching Modes, Media & Misconceptions ---
+
+export const teachingMaterials = pgTable('teaching_materials', {
 	id: uuid('id').defaultRandom().primaryKey(),
 	conceptId: uuid('concept_id')
 		.notNull()
-		.references(() => concepts.id),
-	code: text('code').notNull().unique(),
-	label: text('label').notNull(),
-	description: text('description').notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	teachingMode: teachingModeEnum('teaching_mode').notNull(),
+	contentFormat: contentFormatEnum('content_format').notNull().default('markdown'),
+	title: text('title').notNull(),
+	bodyMarkdown: text('body_markdown').notNull().default(''),
+	structuredPayloadJson: jsonb('structured_payload_json')
+		.$type<Record<string, unknown>>()
+		.notNull()
+		.default({}),
+	sourceScope: contentSourceScopeEnum('source_scope').notNull().default('teacher'),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'cascade' }),
+	status: lifecycleStatusEnum('status').notNull().default('draft'),
+	version: integer('version').notNull().default(1),
+	authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 
-export const assessments = pgTable(
-	'assessments',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		classroomId: uuid('classroom_id')
-			.notNull()
-			.references(() => classrooms.id),
-		teacherId: uuid('teacher_id')
-			.notNull()
-			.references(() => users.id),
-		title: text('title').notNull(),
-		description: text('description').default(''),
-		type: assessmentTypeEnum('type').notNull().default('TOPIC_QUIZ'),
-		status: assessmentStatusEnum('status').notNull().default('DRAFT'),
-		durationMinutes: integer('duration_minutes').notNull().default(30),
-		maxAttempts: integer('max_attempts').notNull().default(1),
-		availableFrom: timestamp('available_from', { withTimezone: true }),
-		dueAt: timestamp('due_at', { withTimezone: true }),
-		assignedStudentIds: jsonb('assigned_student_ids').$type<string[]>().notNull().default([]),
-		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
-	},
-	(table) => [
-		index('assessments_classroom_idx').on(table.classroomId),
-		index('assessments_teacher_idx').on(table.teacherId)
-	]
-);
+export const mediaAssets = pgTable('media_assets', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	ownerId: uuid('owner_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'restrict' }),
+	institutionId: uuid('institution_id').references(() => institutions.id),
+	conceptId: uuid('concept_id').references(() => concepts.id),
+	teachingMaterialId: uuid('teaching_material_id').references(() => teachingMaterials.id),
+	cloudinaryPublicId: text('cloudinary_public_id').notNull(),
+	secureUrl: text('secure_url').notNull(),
+	resourceType: mediaResourceTypeEnum('resource_type').notNull().default('image'),
+	mimeType: text('mime_type').notNull(),
+	fileName: text('file_name').notNull(),
+	sizeBytes: integer('size_bytes').notNull(),
+	status: mediaStatusEnum('status').notNull().default('active'),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
 
-export interface QuestionOption {
-	key: string;
-	text: string;
-	possibleMisconceptionTagId?: string | null;
-	diagnosticNote?: string | null;
-}
+export const misconceptionTags = pgTable('misconception_tags', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	code: text('code').notNull(),
+	name: text('name').notNull(),
+	description: text('description').notNull().default(''),
+	category: misconceptionCategoryEnum('category').notNull().default('conceptual'),
+	severity: severityLevelEnum('severity').notNull().default('medium'),
+	remediationGuidance: text('remediation_guidance').notNull().default('')
+});
 
-export const assessmentQuestions = pgTable(
-	'assessment_questions',
+export const conceptMisconceptions = pgTable('concept_misconceptions', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	conceptId: uuid('concept_id')
+		.notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	misconceptionTagId: uuid('misconception_tag_id')
+		.notNull()
+		.references(() => misconceptionTags.id, { onDelete: 'cascade' }),
+	exampleError: text('example_error').notNull().default(''),
+	diagnosticCue: text('diagnostic_cue').notNull().default('')
+});
+
+// --- 5. Assessments, Questions, Options, Assignments, Attempts & Responses ---
+
+export const assessments = pgTable('assessments', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	title: text('title').notNull(),
+	description: text('description'),
+	assessmentType: assessmentTypeEnum('assessment_type').notNull().default('formative'),
+	sourceScope: contentSourceScopeEnum('source_scope').notNull().default('teacher'),
+	curriculumId: uuid('curriculum_id').references(() => curricula.id, { onDelete: 'set null' }),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'cascade' }),
+	status: lifecycleStatusEnum('status').notNull().default('draft'),
+	timeLimitMinutes: integer('time_limit_minutes'),
+	passThresholdPct: numeric('pass_threshold_pct', { precision: 5, scale: 2 })
+		.default('70.00')
+		.notNull(),
+	maxAttempts: integer('max_attempts').default(1),
+	shuffleQuestions: boolean('shuffle_questions').notNull().default(false),
+	authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const assessmentQuestions = pgTable('assessment_questions', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	assessmentId: uuid('assessment_id').references(() => assessments.id, { onDelete: 'cascade' }),
+	sourceScope: contentSourceScopeEnum('source_scope').notNull().default('teacher'),
+	questionType: questionTypeEnum('question_type').notNull().default('mcq_single'),
+	promptMarkdown: text('prompt_markdown').notNull(),
+	solutionMarkdown: text('solution_markdown'),
+	hintsJson: jsonb('hints_json').$type<string[]>().default([]).notNull(),
+	difficulty: difficultyLevelEnum('difficulty').notNull().default('intermediate'),
+	points: numeric('points', { precision: 6, scale: 2 }).default('1.00').notNull(),
+	sortOrder: integer('sort_order').notNull().default(0),
+	status: lifecycleStatusEnum('status').notNull().default('draft'),
+	authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const answerOptions = pgTable('answer_options', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	questionId: uuid('question_id')
+		.notNull()
+		.references(() => assessmentQuestions.id, { onDelete: 'cascade' }),
+	label: text('label').notNull(),
+	optionMarkdown: text('option_markdown').notNull(),
+	isCorrect: boolean('is_correct').notNull().default(false),
+	misconceptionTagId: uuid('misconception_tag_id').references(() => misconceptionTags.id, {
+		onDelete: 'set null'
+	}),
+	feedbackMarkdown: text('feedback_markdown'),
+	sortOrder: integer('sort_order').notNull().default(0)
+});
+
+export const questionConceptMappings = pgTable(
+	'question_concept_mappings',
 	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		assessmentId: uuid('assessment_id')
+		questionId: uuid('question_id')
 			.notNull()
-			.references(() => assessments.id, { onDelete: 'cascade' }),
+			.references(() => assessmentQuestions.id, { onDelete: 'cascade' }),
 		conceptId: uuid('concept_id')
 			.notNull()
-			.references(() => concepts.id),
-		stem: text('stem').notNull(),
-		options: jsonb('options').$type<QuestionOption[]>().notNull().default([]),
-		correctOptionKey: text('correct_option_key').notNull(),
-		explanation: text('explanation').notNull(),
-		difficulty: difficultyEnum('difficulty').notNull().default('MEDIUM'),
-		learningObjective: text('learning_objective').notNull(),
-		aiGenerated: boolean('ai_generated').notNull().default(false),
-		aiProvider: text('ai_provider'),
-		teacherApproved: boolean('teacher_approved').notNull().default(true),
-		approvedByTeacherId: uuid('approved_by_teacher_id').references(() => users.id),
-		approvedAt: timestamp('approved_at', { withTimezone: true }),
-		sortOrder: integer('sort_order').notNull().default(0)
+			.references(() => concepts.id, { onDelete: 'cascade' }),
+		weight: numeric('weight', { precision: 4, scale: 2 }).default('1.00').notNull(),
+		isPrimary: boolean('is_primary').notNull().default(true)
 	},
-	(table) => [index('assessment_questions_assessment_idx').on(table.assessmentId)]
+	(table) => [primaryKey({ columns: [table.questionId, table.conceptId] })]
 );
 
-export const assessmentAttempts = pgTable(
-	'assessment_attempts',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		assessmentId: uuid('assessment_id')
-			.notNull()
-			.references(() => assessments.id, { onDelete: 'cascade' }),
-		studentId: uuid('student_id')
-			.notNull()
-			.references(() => users.id),
-		scorePercent: doublePrecision('score_percent'),
-		startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
-		submittedAt: timestamp('submitted_at', { withTimezone: true }),
-		durationSeconds: integer('duration_seconds').notNull().default(0)
-	},
-	(table) => [index('attempts_assessment_student_idx').on(table.assessmentId, table.studentId)]
-);
+export const assessmentAssignments = pgTable('assessment_assignments', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	assessmentId: uuid('assessment_id')
+		.notNull()
+		.references(() => assessments.id, { onDelete: 'cascade' }),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'cascade' }),
+	studentId: uuid('student_id').references(() => users.id, { onDelete: 'cascade' }),
+	assignedBy: uuid('assigned_by').references(() => users.id, { onDelete: 'set null' }),
+	availableFrom: timestamp('available_from', { withTimezone: true }),
+	dueAt: timestamp('due_at', { withTimezone: true }),
+	status: assignmentStatusEnum('status').notNull().default('open'),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
 
-export const assessmentResponses = pgTable('assessment_responses', {
+export const assessmentAttempts = pgTable('assessment_attempts', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	assessmentId: uuid('assessment_id')
+		.notNull()
+		.references(() => assessments.id, { onDelete: 'restrict' }),
+	assignmentId: uuid('assignment_id').references(() => assessmentAssignments.id),
+	studentId: uuid('student_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	attemptNumber: integer('attempt_number').notNull().default(1),
+	status: attemptStatusEnum('status').notNull().default('in_progress'),
+	scoreRaw: numeric('score_raw', { precision: 8, scale: 2 }),
+	scoreMax: numeric('score_max', { precision: 8, scale: 2 }),
+	scorePct: numeric('score_pct', { precision: 5, scale: 2 }),
+	startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+	submittedAt: timestamp('submitted_at', { withTimezone: true }),
+	gradedAt: timestamp('graded_at', { withTimezone: true })
+});
+
+export const studentResponses = pgTable('student_responses', {
 	id: uuid('id').defaultRandom().primaryKey(),
 	attemptId: uuid('attempt_id')
 		.notNull()
 		.references(() => assessmentAttempts.id, { onDelete: 'cascade' }),
 	questionId: uuid('question_id')
 		.notNull()
-		.references(() => assessmentQuestions.id),
-	selectedOptionKey: text('selected_option_key'),
-	isCorrect: boolean('is_correct').notNull().default(false),
-	primaryErrorCategory: errorCategoryEnum('primary_error_category'),
-	secondaryErrorCategory: errorCategoryEnum('secondary_error_category'),
-	confidenceLevel: confidenceLevelEnum('confidence_level'),
-	hintLevelUsed: integer('hint_level_used').notNull().default(0),
-	timeSpentSeconds: integer('time_spent_seconds').notNull().default(0)
+		.references(() => assessmentQuestions.id, { onDelete: 'restrict' }),
+	selectedOptionIdsJson: jsonb('selected_option_ids_json').$type<string[]>().default([]).notNull(),
+	responseText: text('response_text'),
+	isCorrect: boolean('is_correct'),
+	pointsAwarded: numeric('points_awarded', { precision: 6, scale: 2 }),
+	timeSpentSeconds: integer('time_spent_seconds').default(0).notNull(),
+	detectedMisconceptionId: uuid('detected_misconception_id').references(() => misconceptionTags.id),
+	feedbackMarkdown: text('feedback_markdown'),
+	answeredAt: timestamp('answered_at', { withTimezone: true }).defaultNow().notNull()
 });
 
-// --- 6. Mastery, Mistakes, Retention, Problem Sets, Interventions & Notifications ---
+// --- 6. Mastery, Mistakes, Practice, Retention, Interventions & Notifications ---
 
-export const studentConceptMastery = pgTable(
-	'student_concept_mastery',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		studentId: uuid('student_id')
-			.notNull()
-			.references(() => users.id),
-		classroomId: uuid('classroom_id')
-			.notNull()
-			.references(() => classrooms.id),
-		conceptId: uuid('concept_id')
-			.notNull()
-			.references(() => concepts.id),
-		masteryPercent: doublePrecision('mastery_percent').notNull().default(0),
-		retentionPercent: doublePrecision('retention_percent').notNull().default(0),
-		timePressureFlag: boolean('time_pressure_flag').notNull().default(false),
-		learningMinutes: integer('learning_minutes').notNull().default(0),
-		lastEvaluatedAt: timestamp('last_evaluated_at', { withTimezone: true }),
-		nextReviewAt: timestamp('next_review_at', { withTimezone: true })
-	},
-	(table) => [
-		uniqueIndex('student_concept_mastery_unique_idx').on(
-			table.studentId,
-			table.classroomId,
-			table.conceptId
-		)
-	]
-);
-
-export const studentMistakes = pgTable(
-	'student_mistakes',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		studentId: uuid('student_id')
-			.notNull()
-			.references(() => users.id),
-		classroomId: uuid('classroom_id')
-			.notNull()
-			.references(() => classrooms.id),
-		conceptId: uuid('concept_id')
-			.notNull()
-			.references(() => concepts.id),
-		misconceptionTagId: uuid('misconception_tag_id').references(() => misconceptionTags.id),
-		possiblePrerequisiteConceptId: uuid('possible_prerequisite_concept_id').references(
-			() => concepts.id
-		),
-		primaryErrorCategory: errorCategoryEnum('primary_error_category').notNull(),
-		secondaryErrorCategory: errorCategoryEnum('secondary_error_category'),
-		status: mistakeStatusEnum('status').notNull().default('ACTIVE'),
-		frequency: integer('frequency').notNull().default(1),
-		supportingEvidence: text('supporting_evidence').notNull(),
-		recommendedPractice: text('recommended_practice').notNull(),
-		unseenVerificationCount: integer('unseen_verification_count').notNull().default(0),
-		retentionVerified: boolean('retention_verified').notNull().default(false),
-		lastOccurredAt: timestamp('last_occurred_at', { withTimezone: true }).defaultNow().notNull()
-	},
-	(table) => [index('student_mistakes_student_idx').on(table.studentId, table.classroomId)]
-);
-
-export const retentionReviews = pgTable('retention_reviews', {
+export const masteryRecords = pgTable('mastery_records', {
 	id: uuid('id').defaultRandom().primaryKey(),
 	studentId: uuid('student_id')
 		.notNull()
-		.references(() => users.id),
-	classroomId: uuid('classroom_id')
-		.notNull()
-		.references(() => classrooms.id),
+		.references(() => users.id, { onDelete: 'cascade' }),
 	conceptId: uuid('concept_id')
 		.notNull()
-		.references(() => concepts.id),
-	scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull(),
-	completedAt: timestamp('completed_at', { withTimezone: true }),
-	retentionScorePercent: doublePrecision('retention_score_percent'),
-	isAtRisk: boolean('is_at_risk').notNull().default(false)
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	masteryScore: numeric('mastery_score', { precision: 5, scale: 2 }).default('0.00').notNull(),
+	confidenceScore: numeric('confidence_score', { precision: 4, scale: 3 })
+		.default('0.000')
+		.notNull(),
+	masteryState: masteryStateEnum('mastery_state').notNull().default('not_started'),
+	attemptsCount: integer('attempts_count').notNull().default(0),
+	correctCount: integer('correct_count').notNull().default(0),
+	streakCount: integer('streak_count').notNull().default(0),
+	lastEvaluatedAt: timestamp('last_evaluated_at', { withTimezone: true }),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
 });
 
-export const targetedProblemSets = pgTable('targeted_problem_sets', {
+export const mistakeRecords = pgTable('mistake_records', {
 	id: uuid('id').defaultRandom().primaryKey(),
-	classroomId: uuid('classroom_id')
+	studentId: uuid('student_id')
 		.notNull()
-		.references(() => classrooms.id),
-	teacherId: uuid('teacher_id')
+		.references(() => users.id, { onDelete: 'cascade' }),
+	conceptId: uuid('concept_id')
 		.notNull()
-		.references(() => users.id),
-	title: text('title').notNull(),
-	rationale: text('rationale').notNull(),
-	targetConceptIds: jsonb('target_concept_ids').$type<string[]>().notNull().default([]),
-	questionIds: jsonb('question_ids').$type<string[]>().notNull().default([]),
-	assignedStudentIds: jsonb('assigned_student_ids').$type<string[]>().notNull().default([]),
-	dueAt: timestamp('due_at', { withTimezone: true }),
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	misconceptionTagId: uuid('misconception_tag_id').references(() => misconceptionTags.id),
+	sourceType: mistakeSourceTypeEnum('source_type').notNull(),
+	sourceResponseId: uuid('source_response_id'),
+	errorSummary: text('error_summary').notNull(),
+	aiAssistedDiagnosis: boolean('ai_assisted_diagnosis').notNull().default(false),
+	resolvedAt: timestamp('resolved_at', { withTimezone: true }),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 });
 
-export const interventions = pgTable(
-	'interventions',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		classroomId: uuid('classroom_id')
-			.notNull()
-			.references(() => classrooms.id),
-		studentId: uuid('student_id')
-			.notNull()
-			.references(() => users.id),
-		teacherId: uuid('teacher_id')
-			.notNull()
-			.references(() => users.id),
-		signalType: text('signal_type').notNull(), // e.g., REPEATED_CONCEPTUAL_ERROR, OVERDUE_RETENTION
-		signalSummary: text('signal_summary').notNull(),
-		supportingEvidence: text('supporting_evidence').notNull(),
-		status: interventionStatusEnum('status').notNull().default('OPEN'),
-		teacherNotes: text('teacher_notes').default(''),
-		followUpAt: timestamp('follow_up_at', { withTimezone: true }),
-		outcomeNotes: text('outcome_notes').default(''),
-		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
-	},
-	(table) => [index('interventions_teacher_idx').on(table.teacherId)]
-);
+export const practiceSessions = pgTable('practice_sessions', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	studentId: uuid('student_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'set null' }),
+	targetConceptId: uuid('target_concept_id').references(() => concepts.id, { onDelete: 'set null' }),
+	mode: practiceModeEnum('mode').notNull().default('adaptive'),
+	status: practiceSessionStatusEnum('status').notNull().default('active'),
+	questionsTotal: integer('questions_total').notNull().default(0),
+	questionsCorrect: integer('questions_correct').notNull().default(0),
+	startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+	completedAt: timestamp('completed_at', { withTimezone: true })
+});
 
-export const learningHistoryEvents = pgTable(
-	'learning_history_events',
-	{
-		id: uuid('id').defaultRandom().primaryKey(),
-		studentId: uuid('student_id')
-			.notNull()
-			.references(() => users.id),
-		classroomId: uuid('classroom_id')
-			.notNull()
-			.references(() => classrooms.id),
-		conceptId: uuid('concept_id').references(() => concepts.id),
-		stage: text('stage').notNull(), // INITIAL_ASSESSMENT | MISTAKE_IDENTIFIED | PREREQUISITE_DIAGNOSIS | TEACHING_MODE | PRACTICE | HINT | REEVALUATION | MASTERY_UPDATE | RETENTION_CHECK
-		title: text('title').notNull(),
-		evidenceDetail: text('evidence_detail').notNull(),
-		occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull()
-	},
-	(table) => [index('learning_history_student_idx').on(table.studentId, table.occurredAt)]
-);
+export const hintEvents = pgTable('hint_events', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	studentId: uuid('student_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	conceptId: uuid('concept_id')
+		.notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	questionId: uuid('question_id').references(() => assessmentQuestions.id),
+	practiceSessionId: uuid('practice_session_id').references(() => practiceSessions.id),
+	hintLevel: integer('hint_level').notNull().default(1),
+	hintSource: hintSourceEnum('hint_source').notNull().default('authored'),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const learningActivityEvents = pgTable('learning_activity_events', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	userId: uuid('user_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	institutionId: uuid('institution_id').references(() => institutions.id),
+	classroomId: uuid('classroom_id').references(() => classrooms.id),
+	conceptId: uuid('concept_id').references(() => concepts.id),
+	eventType: learningEventTypeEnum('event_type').notNull(),
+	durationSeconds: integer('duration_seconds').notNull().default(0),
+	metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().default({}).notNull(),
+	occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const retentionSchedules = pgTable('retention_schedules', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	studentId: uuid('student_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	conceptId: uuid('concept_id')
+		.notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	intervalDays: numeric('interval_days', { precision: 6, scale: 2 }).default('1.00').notNull(),
+	easeFactor: numeric('ease_factor', { precision: 4, scale: 2 }).default('2.50').notNull(),
+	repetitionCount: integer('repetition_count').notNull().default(0),
+	nextReviewAt: timestamp('next_review_at', { withTimezone: true }).notNull(),
+	lastReviewedAt: timestamp('last_reviewed_at', { withTimezone: true }),
+	status: retentionStatusEnum('status').notNull().default('scheduled'),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const retentionAttempts = pgTable('retention_attempts', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	scheduleId: uuid('schedule_id')
+		.notNull()
+		.references(() => retentionSchedules.id, { onDelete: 'cascade' }),
+	studentId: uuid('student_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	conceptId: uuid('concept_id')
+		.notNull()
+		.references(() => concepts.id, { onDelete: 'cascade' }),
+	recallScore: numeric('recall_score', { precision: 5, scale: 2 }).notNull(),
+	passed: boolean('passed').notNull(),
+	intervalBeforeDays: numeric('interval_before_days', { precision: 6, scale: 2 }).notNull(),
+	intervalAfterDays: numeric('interval_after_days', { precision: 6, scale: 2 }).notNull(),
+	attemptedAt: timestamp('attempted_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const interventionRecords = pgTable('intervention_records', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	studentId: uuid('student_id')
+		.notNull()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'set null' }),
+	conceptId: uuid('concept_id').references(() => concepts.id, { onDelete: 'set null' }),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	triggerType: interventionTriggerEnum('trigger_type').notNull().default('manual'),
+	status: interventionStatusEnum('status').notNull().default('open'),
+	notes: text('notes').notNull(),
+	actionPlanJson: jsonb('action_plan_json').$type<Record<string, unknown>>().default({}).notNull(),
+	resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
 
 export const notifications = pgTable(
 	'notifications',
 	{
 		id: uuid('id').defaultRandom().primaryKey(),
-		recipientUserId: uuid('recipient_user_id')
+		userId: uuid('user_id')
 			.notNull()
-			.references(() => users.id),
-		classroomId: uuid('classroom_id').references(() => classrooms.id),
-		category: text('category').notNull(), // ENROLLMENT_REQUEST | NEW_ENROLLMENT | UPCOMING_ASSESSMENT | COMPLETED_ASSESSMENT | INTERVENTION_ALERT | OVERDUE_REVIEW | STUDENT_ACTIVITY
+			.references(() => users.id, { onDelete: 'cascade' }),
+		type: text('type').notNull(),
 		title: text('title').notNull(),
 		body: text('body').notNull(),
 		actionUrl: text('action_url'),
 		isRead: boolean('is_read').notNull().default(false),
+		readAt: timestamp('read_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 	},
-	(table) => [index('notifications_recipient_idx').on(table.recipientUserId, table.isRead)]
+	(table) => [index('notifications_user_read_idx').on(table.userId, table.isRead, table.createdAt)]
 );

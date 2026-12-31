@@ -36,7 +36,7 @@
 
 	{#if showCreateForm}
 		<Card title="Create Classroom" subtitle="Assigned to your institution and curriculum scope.">
-			<form method="POST" action="?/create" use:enhance class="grid gap-4 sm:grid-cols-2">
+			<form method="POST" action="?/create" {@attach enhance()} class="grid gap-4 sm:grid-cols-2">
 				<div>
 					<label for="name" class="block text-xs font-medium text-slate-700">Classroom Name</label>
 					<input
@@ -155,7 +155,7 @@
 							<a href="/classrooms/{classroom.id}" class="font-medium text-[#4F46E5] hover:underline">
 								Open
 							</a>
-							<form method="POST" action="?/toggleArchive" use:enhance>
+							<form method="POST" action="?/toggleArchive" {@attach enhance()}>
 								<input type="hidden" name="classroomId" value={classroom.id} />
 								<button type="submit" class="text-slate-500 hover:text-slate-800">
 									{classroom.isArchived ? 'Restore' : 'Archive'}

@@ -22,12 +22,13 @@ function createMockDbReturning(rows: unknown[]): AppDatabase {
 }
 
 describe('Auth & Anti-IDOR Security', () => {
-	it('hashes and verifies passwords with scrypt timing-safe check', () => {
-		const hash = hashPassword('CorrectHorseBatteryStaple!');
-		expect(hash.startsWith('scrypt$')).toBe(true);
-		expect(verifyPassword('CorrectHorseBatteryStaple!', hash)).toBe(true);
-		expect(verifyPassword('WrongPassword', hash)).toBe(false);
-		expect(verifyPassword('test', 'invalid-format')).toBe(false);
+	it('hashes and verifies passwords with canonical 6-part scrypt format', async () => {
+		const hash = await hashPassword('AdminDev#2026!');
+		expect(hash.split('$')).toHaveLength(6);
+		expect(hash.startsWith('scrypt$16384$8$1$')).toBe(true);
+		expect(await verifyPassword('AdminDev#2026!', hash)).toBe(true);
+		expect(await verifyPassword('WrongPassword', hash)).toBe(false);
+		expect(await verifyPassword('test', 'invalid-format')).toBe(false);
 	});
 
 	it('hashes session tokens deterministically with SHA-256', () => {
@@ -50,22 +51,22 @@ describe('Auth & Anti-IDOR Security', () => {
 
 	it('prevents IDOR when accessing another teacher classroom', async () => {
 		const emptyDb = createMockDbReturning([]);
-		await expect(requireClassroomOwner('teacher-1', 'classroom-other', emptyDb)).rejects.toMatchObject({
-			status: 403
-		});
+		await expect(
+			requireClassroomOwner('teacher-1', 'classroom-other', emptyDb)
+		).rejects.toMatchObject({ status: 403 });
 	});
 
 	it('prevents IDOR when accessing an unrelated student', async () => {
 		const emptyDb = createMockDbReturning([]);
-		await expect(requireStudentAccess('teacher-1', 'student-unrelated', emptyDb)).rejects.toMatchObject({
-			status: 403
-		});
+		await expect(
+			requireStudentAccess('teacher-1', 'student-unrelated', emptyDb)
+		).rejects.toMatchObject({ status: 403 });
 	});
 
 	it('prevents IDOR when accessing another teacher assessment', async () => {
 		const emptyDb = createMockDbReturning([]);
-		await expect(requireAssessmentOwner('teacher-1', 'assessment-other', emptyDb)).rejects.toMatchObject({
-			status: 403
-		});
+		await expect(
+			requireAssessmentOwner('teacher-1', 'assessment-other', emptyDb)
+		).rejects.toMatchObject({ status: 403 });
 	});
 });

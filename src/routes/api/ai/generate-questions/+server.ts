@@ -3,8 +3,20 @@ import type { RequestHandler } from './$types';
 import { aiGenerateQuestionsRequestSchema } from '#lib/schemas';
 import { AiProviderError, generateDraftQuestions } from '#lib/server/ai/question-gen';
 import { requireAssessmentOwner, requireTeacher } from '#lib/server/auth/guards';
-import { assessmentQuestions, getDb } from '#lib/server/db';
+import {
+	answerOptions,
+	assessmentQuestions,
+	getDb,
+	questionConceptMappings
+} from '#lib/server/db';
 import { checkRateLimit } from '#lib/server/security/rate-limit';
+
+const DIFF_MAP = {
+	EASY: 'foundational',
+	MEDIUM: 'intermediate',
+	HARD: 'advanced',
+	CHALLENGE: 'mastery'
+} as const;
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	const teacher = requireTeacher(locals, { isApi: true });
@@ -34,31 +46,51 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 
 	try {
 		const drafts = await generateDraftQuestions(parsed.data);
+		const insertedIds: string[] = [];
 
-		const inserted = await db
-			.insert(assessmentQuestions)
-			.values(
-				drafts.map((draft, idx) => ({
+		for (let idx = 0; idx < drafts.length; idx++) {
+			const draft = drafts[idx]!;
+			const [q] = await db
+				.insert(assessmentQuestions)
+				.values({
 					assessmentId: assessment.id,
-					conceptId: parsed.data.conceptId,
-					stem: draft.stem,
-					options: draft.options,
-					correctOptionKey: draft.correctOptionKey,
-					explanation: draft.explanation,
-					difficulty: parsed.data.difficulty,
-					learningObjective: draft.learningObjective,
-					aiGenerated: true,
-					aiProvider: draft.aiProvider,
-					teacherApproved: false, // Mandatory human-in-the-loop approval required
+					sourceScope: 'teacher',
+					questionType: 'mcq_single',
+					promptMarkdown: draft.stem,
+					solutionMarkdown: draft.explanation,
+					difficulty: DIFF_MAP[parsed.data.difficulty],
+					status: 'draft', // Mandatory human-in-the-loop approval required before publish
+					authorId: teacher.id,
 					sortOrder: idx
-				}))
-			)
-			.returning();
+				})
+				.returning({ id: assessmentQuestions.id });
+
+			if (q) {
+				insertedIds.push(q.id);
+				await db.insert(questionConceptMappings).values({
+					questionId: q.id,
+					conceptId: parsed.data.conceptId,
+					isPrimary: true
+				});
+				if (draft.options.length > 0) {
+					await db.insert(answerOptions).values(
+						draft.options.map((opt, oIdx) => ({
+							questionId: q.id,
+							label: opt.key,
+							optionMarkdown: opt.text,
+							isCorrect: opt.key === draft.correctOptionKey,
+							feedbackMarkdown: opt.diagnosticNote ?? null,
+							sortOrder: oIdx
+						}))
+					);
+				}
+			}
+		}
 
 		return json({
-			drafts: inserted,
+			draftIds: insertedIds,
 			notice:
-				'Draft questions saved as UNAPPROVED. Review, edit, and explicitly approve each question before publishing.'
+				'Draft questions saved as DRAFT. Review, edit, and explicitly approve each question before publishing.'
 		});
 	} catch (err) {
 		if (err instanceof AiProviderError) {

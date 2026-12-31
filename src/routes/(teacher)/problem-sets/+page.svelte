@@ -35,7 +35,7 @@
 	{/if}
 
 	<Card title="Create Targeted Problem Set">
-		<form method="POST" action="?/create" use:enhance class="grid gap-4 sm:grid-cols-2">
+		<form method="POST" action="?/create" {@attach enhance()} class="grid gap-4 sm:grid-cols-2">
 			<input
 				name="title"
 				required
@@ -172,7 +172,7 @@
 								· Due {new Date(set.dueAt).toLocaleDateString()}
 							{/if}
 						</p>
-						<form method="POST" action="?/delete" use:enhance>
+						<form method="POST" action="?/delete" {@attach enhance()}>
 							<input type="hidden" name="id" value={set.id} />
 							<button type="submit" class="text-xs text-[#DC2626] hover:underline">Delete</button>
 						</form>

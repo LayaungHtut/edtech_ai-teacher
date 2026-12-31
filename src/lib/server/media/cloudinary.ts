@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import * as privateEnv from '$app/env/private';
+
+const env = privateEnv as Record<string, string | undefined>;
 
 const ALLOWED_MIME_TYPES = new Set([
 	'image/png',
@@ -29,10 +32,13 @@ export function createCloudinaryUploadSignature(params: {
 		throw new Error('File size must be between 1 byte and 25 MB.');
 	}
 
-	const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-	const apiKey = process.env.CLOUDINARY_API_KEY;
-	const apiSecret = process.env.CLOUDINARY_API_SECRET;
-	const baseFolder = process.env.CLOUDINARY_UPLOAD_FOLDER || 'edtech/teacher-materials';
+	const cloudName = process.env.CLOUDINARY_CLOUD_NAME || env.CLOUDINARY_CLOUD_NAME;
+	const apiKey = process.env.CLOUDINARY_API_KEY || env.CLOUDINARY_API_KEY;
+	const apiSecret = process.env.CLOUDINARY_API_SECRET || env.CLOUDINARY_API_SECRET;
+	const baseFolder =
+		process.env.CLOUDINARY_UPLOAD_FOLDER ||
+		env.CLOUDINARY_UPLOAD_FOLDER ||
+		'edtech/teacher-materials';
 
 	if (!cloudName || !apiKey || !apiSecret) {
 		throw new Error('Cloudinary server credentials are not configured.');

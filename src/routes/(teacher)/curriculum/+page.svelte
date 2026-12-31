@@ -451,7 +451,7 @@
 									<form
 										method="POST"
 										action="?/assignMaterial"
-										use:enhance
+										{@attach enhance()}
 										class="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3"
 									>
 										<input type="hidden" name="materialId" value={mat.id} />
@@ -477,7 +477,7 @@
 					<form
 						method="POST"
 						action="?/createMaterial"
-						use:enhance
+						{@attach enhance()}
 						class="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2"
 					>
 						<input type="hidden" name="conceptId" value={data.activeConcept.id} />
@@ -544,7 +544,7 @@
 				title="Propose Curriculum Improvement"
 				subtitle="Proposals are queued for Admin review and never auto-publish to the central curriculum."
 			>
-				<form method="POST" action="?/proposeChange" use:enhance class="grid gap-3 sm:grid-cols-2">
+				<form method="POST" action="?/proposeChange" {@attach enhance()} class="grid gap-3 sm:grid-cols-2">
 					<input type="hidden" name="conceptId" value={data.activeConcept.id} />
 					<textarea
 						name="proposedChange"

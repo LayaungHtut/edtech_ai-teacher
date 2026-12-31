@@ -4,7 +4,11 @@ import type { Actions, PageServerLoad } from './$types';
 import { loginSchema } from '#lib/schemas';
 import { getDb, users } from '#lib/server/db';
 import { verifyPassword } from '#lib/server/auth/password';
-import { createSession, setSessionCookie } from '#lib/server/auth/session';
+import {
+	createSession,
+	loadTeacherAuthorization,
+	setSessionCookie
+} from '#lib/server/auth/session';
 import { checkRateLimit } from '#lib/server/security/rate-limit';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -30,7 +34,8 @@ export const actions: Actions = {
 		}
 
 		const { email, password } = parsed.data;
-		const rateKey = `login:${getClientAddress()}:${email.toLowerCase()}`;
+		const normalizedEmail = email.toLowerCase();
+		const rateKey = `login:${getClientAddress()}:${normalizedEmail}`;
 		const rate = checkRateLimit(rateKey, 10, 15 * 60 * 1000);
 		if (!rate.allowed) {
 			return fail(429, {
@@ -40,26 +45,39 @@ export const actions: Actions = {
 		}
 
 		const db = getDb();
-		const rows = await db
+		const [user] = await db
 			.select()
 			.from(users)
-			.where(eq(users.email, email.toLowerCase()))
+			.where(eq(users.email, normalizedEmail))
 			.limit(1);
 
-		const user = rows[0];
-		if (
-			!user ||
-			!user.isActive ||
-			user.role === 'student' ||
-			!verifyPassword(password, user.passwordHash)
-		) {
+		if (!user || user.status !== 'active') {
 			return fail(401, {
-				error: 'Invalid email or password, or account is not authorized for the Teacher Application.',
+				error: 'Invalid email or password.',
 				email
 			});
 		}
 
-		const { rawToken, expiresAt } = await createSession(user.id, db);
+		const validPassword = await verifyPassword(password, user.passwordHash);
+		if (!validPassword) {
+			return fail(401, {
+				error: 'Invalid email or password.',
+				email
+			});
+		}
+
+		const teacherAuth = await loadTeacherAuthorization(user.id, db);
+		if (!teacherAuth) {
+			return fail(403, {
+				error: 'This account does not have Teacher Application access.',
+				email
+			});
+		}
+
+		const { rawToken, expiresAt } = await createSession(user.id, db, {
+			ipAddress: getClientAddress(),
+			userAgent: request.headers.get('user-agent') ?? undefined
+		});
 		setSessionCookie(cookies, rawToken, expiresAt);
 
 		throw redirect(303, '/dashboard');

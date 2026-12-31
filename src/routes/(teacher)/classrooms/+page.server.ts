@@ -1,15 +1,20 @@
 import { randomBytes } from 'node:crypto';
 import { fail } from '@sveltejs/kit';
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { createClassroomSchema } from '#lib/schemas';
-import { requireClassroomOwner, requireTeacher } from '#lib/server/auth/guards';
+import {
+	getTeacherClassroomIds,
+	requireClassroomOwner,
+	requireTeacher
+} from '#lib/server/auth/guards';
 import {
 	academicLevels,
-	classroomEnrollments,
+	classroomMemberships,
 	classrooms,
 	curricula,
 	getDb,
+	institutions,
 	subjects
 } from '#lib/server/db';
 
@@ -17,35 +22,38 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const teacher = requireTeacher(locals);
 	const db = getDb();
 
+	const ownedIds = await getTeacherClassroomIds(teacher.id, db);
+
 	const [rows, allCurricula, allSubjects, allLevels] = await Promise.all([
-		db
-			.select({
-				id: classrooms.id,
-				name: classrooms.name,
-				description: classrooms.description,
-				academicPeriod: classrooms.academicPeriod,
-				enrollmentStatus: classrooms.enrollmentStatus,
-				inviteCode: classrooms.inviteCode,
-				isArchived: classrooms.isArchived,
-				subjectName: subjects.name,
-				curriculumName: curricula.name,
-				levelName: academicLevels.name,
-				studentCount: count(classroomEnrollments.id)
-			})
-			.from(classrooms)
-			.innerJoin(subjects, eq(classrooms.subjectId, subjects.id))
-			.innerJoin(curricula, eq(classrooms.curriculumId, curricula.id))
-			.innerJoin(academicLevels, eq(classrooms.academicLevelId, academicLevels.id))
-			.leftJoin(
-				classroomEnrollments,
-				and(
-					eq(classroomEnrollments.classroomId, classrooms.id),
-					eq(classroomEnrollments.isActive, true)
-				)
-			)
-			.where(eq(classrooms.teacherId, teacher.id))
-			.groupBy(classrooms.id, subjects.name, curricula.name, academicLevels.name)
-			.orderBy(desc(classrooms.createdAt)),
+		ownedIds.length > 0
+			? db
+					.select({
+						id: classrooms.id,
+						name: classrooms.name,
+						term: classrooms.term,
+						code: classrooms.code,
+						status: classrooms.status,
+						subjectName: subjects.name,
+						curriculumName: curricula.name,
+						levelName: academicLevels.name,
+						studentCount: count(classroomMemberships.id)
+					})
+					.from(classrooms)
+					.leftJoin(subjects, eq(classrooms.subjectId, subjects.id))
+					.leftJoin(curricula, eq(classrooms.curriculumId, curricula.id))
+					.leftJoin(academicLevels, eq(classrooms.academicLevelId, academicLevels.id))
+					.leftJoin(
+						classroomMemberships,
+						and(
+							eq(classroomMemberships.classroomId, classrooms.id),
+							eq(classroomMemberships.role, 'student'),
+							eq(classroomMemberships.status, 'active')
+						)
+					)
+					.where(inArray(classrooms.id, ownedIds))
+					.groupBy(classrooms.id, subjects.name, curricula.name, academicLevels.name)
+					.orderBy(desc(classrooms.createdAt))
+			: Promise.resolve([]),
 		db.select({ id: curricula.id, name: curricula.name }).from(curricula),
 		db.select({ id: subjects.id, name: subjects.name }).from(subjects),
 		db.select({ id: academicLevels.id, name: academicLevels.name }).from(academicLevels)
@@ -53,7 +61,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 	return {
 		canCreateClassrooms: teacher.canCreateClassrooms,
-		classrooms: rows.map((r) => ({ ...r, studentCount: Number(r.studentCount) })),
+		classrooms: rows.map((r) => ({
+			id: r.id,
+			name: r.name,
+			academicPeriod: r.term ?? 'Current Term',
+			inviteCode: r.code,
+			isArchived: r.status === 'archived',
+			subjectName: r.subjectName ?? 'General',
+			curriculumName: r.curriculumName ?? 'Unassigned',
+			levelName: r.levelName ?? 'All Levels',
+			studentCount: Number(r.studentCount)
+		})),
 		options: { curricula: allCurricula, subjects: allSubjects, levels: allLevels }
 	};
 };
@@ -81,14 +99,43 @@ export const actions: Actions = {
 		}
 
 		const db = getDb();
-		const inviteCode = randomBytes(4).toString('hex').toUpperCase();
+		let institutionId = teacher.institutionId;
+		if (!institutionId) {
+			const [firstInst] = await db.select({ id: institutions.id }).from(institutions).limit(1);
+			if (!firstInst) {
+				return fail(400, { error: 'No institution configured for this teacher account.' });
+			}
+			institutionId = firstInst.id;
+		}
 
-		await db.insert(classrooms).values({
-			...parsed.data,
-			institutionId: teacher.institutionId,
-			teacherId: teacher.id,
-			inviteCode
-		});
+		const code = randomBytes(4).toString('hex').toUpperCase();
+
+		const [created] = await db
+			.insert(classrooms)
+			.values({
+				institutionId,
+				curriculumId: parsed.data.curriculumId,
+				subjectId: parsed.data.subjectId,
+				academicLevelId: parsed.data.academicLevelId,
+				name: parsed.data.name,
+				code,
+				term: parsed.data.academicPeriod,
+				status: 'active',
+				createdBy: teacher.id
+			})
+			.returning({ id: classrooms.id });
+
+		if (created) {
+			await db
+				.insert(classroomMemberships)
+				.values({
+					classroomId: created.id,
+					userId: teacher.id,
+					role: 'lead_teacher',
+					status: 'active'
+				})
+				.onConflictDoNothing();
+		}
 
 		return { success: true };
 	},
@@ -102,7 +149,10 @@ export const actions: Actions = {
 		const db = getDb();
 		await db
 			.update(classrooms)
-			.set({ isArchived: !classroom.isArchived })
+			.set({
+				status: classroom.status === 'archived' ? 'active' : 'archived',
+				updatedAt: new Date()
+			})
 			.where(eq(classrooms.id, classroom.id));
 
 		return { success: true };
