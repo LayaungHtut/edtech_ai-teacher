@@ -2,6 +2,11 @@ import { fail } from '@sveltejs/kit';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 import { assessmentQuestionSchema } from '#lib/schemas';
+import {
+	mapDifficultyToCanonical,
+	parseBulkMcqs,
+	SAMPLE_MCQ_CSV
+} from '#lib/server/assessments/mcq-upload';
 import { requireAssessmentOwner, requireTeacher } from '#lib/server/auth/guards';
 import {
 	answerOptions,
@@ -156,6 +161,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		})),
 		concepts: conceptRows,
 		misconceptionTags: tags,
+		sampleCsv: SAMPLE_MCQ_CSV,
 		enrolledStudents: enrolledStudents.map((s) => ({
 			studentId: s.studentId,
 			fullName: s.fullName ?? s.email
@@ -213,6 +219,15 @@ export const actions: Actions = {
 			});
 		}
 
+		const matchingCorrect = parsed.data.options.filter(
+			(o) => o.key.toUpperCase() === parsed.data.correctOptionKey.toUpperCase()
+		);
+		if (matchingCorrect.length !== 1) {
+			return fail(400, {
+				error: `Correct option "${parsed.data.correctOptionKey}" must match one of the filled-in options.`
+			});
+		}
+
 		const [created] = await db
 			.insert(assessmentQuestions)
 			.values({
@@ -250,6 +265,91 @@ export const actions: Actions = {
 		return { successMessage: 'Question added to assessment.' };
 	},
 
+	uploadMcqs: async ({ locals, params, request }) => {
+		const teacher = requireTeacher(locals);
+		const db = getDb();
+		const assessment = await requireAssessmentOwner(teacher.id, params.assessmentId, db);
+
+		const fd = await request.formData();
+		const file = fd.get('mcqFile');
+		const pastedText = String(fd.get('mcqText') ?? '').trim();
+		const conceptId = String(fd.get('conceptId') ?? '').trim();
+
+		let rawText = pastedText;
+		let format: 'auto' | 'csv' | 'json' = 'auto';
+
+		if (file instanceof File && file.size > 0) {
+			if (file.size > 2 * 1024 * 1024) {
+				return fail(400, { error: 'MCQ upload file must be under 2 MB.' });
+			}
+			rawText = await file.text();
+			if (file.name.toLowerCase().endsWith('.json')) format = 'json';
+			else if (file.name.toLowerCase().endsWith('.csv')) format = 'csv';
+		}
+
+		const { questions, errors } = parseBulkMcqs(rawText, format);
+		if (errors.length > 0) {
+			return fail(400, { error: errors.slice(0, 3).join(' ') });
+		}
+		if (questions.length === 0) {
+			return fail(400, { error: 'No valid MCQs found in upload.' });
+		}
+
+		const existing = await db
+			.select({ id: assessmentQuestions.id })
+			.from(assessmentQuestions)
+			.where(eq(assessmentQuestions.assessmentId, assessment.id));
+
+		if (existing.length + questions.length > 300) {
+			return fail(400, {
+				error: 'Total questions in an assessment cannot exceed 300 (Student App limit).'
+			});
+		}
+
+		for (let i = 0; i < questions.length; i++) {
+			const q = questions[i]!;
+			const [created] = await db
+				.insert(assessmentQuestions)
+				.values({
+					assessmentId: assessment.id,
+					sourceScope: 'teacher',
+					questionType: 'mcq_single',
+					promptMarkdown: q.stem,
+					solutionMarkdown: q.explanation || null,
+					difficulty: mapDifficultyToCanonical(q.difficulty),
+					points: q.points.toFixed(2),
+					sortOrder: existing.length + i,
+					status: 'published',
+					authorId: teacher.id
+				})
+				.returning({ id: assessmentQuestions.id });
+
+			if (created) {
+				if (conceptId) {
+					await db
+						.insert(questionConceptMappings)
+						.values({ questionId: created.id, conceptId, isPrimary: true })
+						.onConflictDoNothing();
+				}
+
+				await db.insert(answerOptions).values(
+					q.options.map((opt, idx) => ({
+						questionId: created.id,
+						label: opt.key,
+						optionMarkdown: opt.text,
+						isCorrect: opt.key === q.correctOptionKey,
+						feedbackMarkdown: opt.diagnosticNote ?? null,
+						sortOrder: idx
+					}))
+				);
+			}
+		}
+
+		return {
+			successMessage: `Uploaded ${questions.length} student-ready MCQ(s) successfully.`
+		};
+	},
+
 	updateQuestion: async ({ locals, params, request }) => {
 		const teacher = requireTeacher(locals);
 		const db = getDb();
@@ -259,6 +359,7 @@ export const actions: Actions = {
 		const questionId = String(fd.get('questionId') ?? '');
 		const stem = String(fd.get('stem') ?? '').trim();
 		const explanation = String(fd.get('explanation') ?? '').trim();
+		const correctOptionKey = String(fd.get('correctOptionKey') ?? '').trim().toUpperCase();
 
 		if (stem.length < 5 || explanation.length < 5) {
 			return fail(400, { error: 'Question stem and explanation must be at least 5 characters.' });
@@ -278,7 +379,22 @@ export const actions: Actions = {
 				)
 			);
 
-		return { successMessage: 'Question edits saved.' };
+		if (correctOptionKey) {
+			const opts = await db
+				.select()
+				.from(answerOptions)
+				.where(eq(answerOptions.questionId, questionId));
+			if (opts.some((o) => o.label.toUpperCase() === correctOptionKey)) {
+				for (const o of opts) {
+					await db
+						.update(answerOptions)
+						.set({ isCorrect: o.label.toUpperCase() === correctOptionKey })
+						.where(eq(answerOptions.id, o.id));
+				}
+			}
+		}
+
+		return { successMessage: 'Question edits and answer key saved.' };
 	},
 
 	deleteQuestion: async ({ locals, params, request }) => {
@@ -380,7 +496,11 @@ export const actions: Actions = {
 			.where(eq(assessmentQuestions.assessmentId, assessment.id));
 
 		if (questions.length === 0) {
-			return fail(400, { error: 'Add at least one approved question before publishing.' });
+			return fail(400, { error: 'Add or upload at least one approved MCQ before publishing.' });
+		}
+
+		if (questions.length > 300) {
+			return fail(400, { error: 'Assessments cannot exceed 300 questions (Student App limit).' });
 		}
 
 		const unapproved = questions.filter((q) => q.status !== 'published');
@@ -390,12 +510,57 @@ export const actions: Actions = {
 			});
 		}
 
+		// Verify every question matches edtech_ai_student's exact answer-key scoring contract
+		const optionRows = await db
+			.select()
+			.from(answerOptions)
+			.where(
+				inArray(
+					answerOptions.questionId,
+					questions.map((q) => q.id)
+				)
+			);
+
+		for (let i = 0; i < questions.length; i++) {
+			const q = questions[i]!;
+			const qOpts = optionRows.filter((o) => o.questionId === q.id);
+			const correctCount = qOpts.filter((o) => o.isCorrect).length;
+			if (qOpts.length < 2 || correctCount !== 1) {
+				return fail(400, {
+					error: `Question #${i + 1} must have at least 2 options and exactly 1 correct answer before students can take it.`
+				});
+			}
+		}
+
 		await db
 			.update(assessments)
 			.set({ status: 'published', updatedAt: new Date() })
 			.where(eq(assessments.id, assessment.id));
 
-		return { successMessage: 'Assessment published to assigned learners.' };
+		// Ensure at least one OPEN assignment exists so enrolled students in edtech_ai_student immediately see it
+		const existingAssignments = await db
+			.select()
+			.from(assessmentAssignments)
+			.where(eq(assessmentAssignments.assessmentId, assessment.id));
+
+		if (existingAssignments.length === 0) {
+			await db.insert(assessmentAssignments).values({
+				assessmentId: assessment.id,
+				classroomId: assessment.classroomId,
+				assignedBy: teacher.id,
+				status: 'open'
+			});
+		} else {
+			await db
+				.update(assessmentAssignments)
+				.set({ status: 'open' })
+				.where(eq(assessmentAssignments.assessmentId, assessment.id));
+		}
+
+		return {
+			successMessage:
+				'Assessment published and opened for assigned students in the Student Application.'
+		};
 	},
 
 	close: async ({ locals, params }) => {
@@ -403,11 +568,17 @@ export const actions: Actions = {
 		const db = getDb();
 		const assessment = await requireAssessmentOwner(teacher.id, params.assessmentId, db);
 
-		await db
-			.update(assessments)
-			.set({ status: 'unpublished', updatedAt: new Date() })
-			.where(eq(assessments.id, assessment.id));
+		await Promise.all([
+			db
+				.update(assessments)
+				.set({ status: 'unpublished', updatedAt: new Date() })
+				.where(eq(assessments.id, assessment.id)),
+			db
+				.update(assessmentAssignments)
+				.set({ status: 'closed' })
+				.where(eq(assessmentAssignments.assessmentId, assessment.id))
+		]);
 
-		return { successMessage: 'Assessment closed.' };
+		return { successMessage: 'Assessment and student assignments closed.' };
 	}
 };

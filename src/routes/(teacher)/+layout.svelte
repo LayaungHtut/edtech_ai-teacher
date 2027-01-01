@@ -4,6 +4,7 @@
 	import {
 		LayoutDashboard,
 		School,
+		BookOpen,
 		Network,
 		ClipboardCheck,
 		Target,
@@ -23,6 +24,7 @@
 	const navItems = [
 		{ href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
 		{ href: '/classrooms', label: 'Classrooms', icon: School },
+		{ href: '/chapters', label: 'Chapters & Workbench', icon: BookOpen },
 		{ href: '/curriculum', label: 'Curriculum & Map', icon: Network },
 		{ href: '/assessments', label: 'Assessments', icon: ClipboardCheck },
 		{ href: '/problem-sets', label: 'Problem Sets', icon: Target },

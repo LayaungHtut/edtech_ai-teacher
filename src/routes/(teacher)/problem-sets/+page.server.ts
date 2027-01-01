@@ -8,6 +8,7 @@ import {
 	requireTeacher
 } from '#lib/server/auth/guards';
 import {
+	answerOptions,
 	assessmentAssignments,
 	assessmentQuestions,
 	assessments,
@@ -156,6 +157,54 @@ export const actions: Actions = {
 			.returning({ id: assessments.id });
 
 		if (created) {
+			// Clone selected questions + options so edtech_ai_student can run & score this set immediately
+			if (parsed.data.questionIds.length > 0) {
+				const sourceQuestions = await db
+					.select()
+					.from(assessmentQuestions)
+					.where(inArray(assessmentQuestions.id, parsed.data.questionIds));
+
+				for (let idx = 0; idx < sourceQuestions.length; idx++) {
+					const q = sourceQuestions[idx]!;
+					const [clonedQ] = await db
+						.insert(assessmentQuestions)
+						.values({
+							assessmentId: created.id,
+							sourceScope: 'teacher',
+							questionType: q.questionType,
+							promptMarkdown: q.promptMarkdown,
+							solutionMarkdown: q.solutionMarkdown,
+							hintsJson: q.hintsJson,
+							difficulty: q.difficulty,
+							points: q.points,
+							sortOrder: idx,
+							status: 'published',
+							authorId: teacher.id
+						})
+						.returning({ id: assessmentQuestions.id });
+
+					if (clonedQ) {
+						const opts = await db
+							.select()
+							.from(answerOptions)
+							.where(eq(answerOptions.questionId, q.id));
+						if (opts.length > 0) {
+							await db.insert(answerOptions).values(
+								opts.map((o) => ({
+									questionId: clonedQ.id,
+									label: o.label,
+									optionMarkdown: o.optionMarkdown,
+									isCorrect: o.isCorrect,
+									misconceptionTagId: o.misconceptionTagId,
+									feedbackMarkdown: o.feedbackMarkdown,
+									sortOrder: o.sortOrder
+								}))
+							);
+						}
+					}
+				}
+			}
+
 			const dueAt = parsed.data.dueAt ? new Date(parsed.data.dueAt) : null;
 			if (parsed.data.assignedStudentIds.length > 0) {
 				await db.insert(assessmentAssignments).values(

@@ -10,7 +10,18 @@
 	let { data, form }: PageProps & { form: ActionData } = $props();
 
 	let showManualEditor = $state(false);
+	let showBulkUpload = $state(false);
 	let editingQuestionId = $state<string | null>(null);
+
+	function downloadSampleCsv() {
+		const blob = new Blob([data.sampleCsv], { type: 'text/csv;charset=utf-8;' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = 'sample-mcqs.csv';
+		a.click();
+		URL.revokeObjectURL(url);
+	}
 	let confirmAction = $state<'publish' | 'close' | null>(null);
 	let publishFormEl: HTMLFormElement | null = $state(null);
 	let closeFormEl: HTMLFormElement | null = $state(null);
@@ -262,14 +273,103 @@
 		subtitle="Distractor misconception mappings are diagnostic evidence, not standalone proof."
 	>
 		{#snippet headerAction()}
-			<button
-				type="button"
-				onclick={() => (showManualEditor = !showManualEditor)}
-				class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-			>
-				{showManualEditor ? 'Close Editor' : '+ Add Question Manually'}
-			</button>
+			<div class="flex flex-wrap gap-2">
+				<button
+					type="button"
+					onclick={() => (showBulkUpload = !showBulkUpload)}
+					class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-[#4F46E5] hover:bg-indigo-100"
+				>
+					{showBulkUpload ? 'Close Upload' : 'Upload MCQs (CSV / JSON)'}
+				</button>
+				<button
+					type="button"
+					onclick={() => (showManualEditor = !showManualEditor)}
+					class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+				>
+					{showManualEditor ? 'Close Editor' : '+ Add Question Manually'}
+				</button>
+			</div>
 		{/snippet}
+
+		{#if showBulkUpload}
+			<form
+				method="POST"
+				action="?/uploadMcqs"
+				enctype="multipart/form-data"
+				{@attach enhance()}
+				class="mb-6 space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4"
+			>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div>
+						<p class="text-xs font-semibold text-slate-900">
+							Bulk Upload Student-Ready MCQs (CSV or JSON)
+						</p>
+						<p class="text-[11px] text-slate-600">
+							Automatically validated against Student App scoring rules (single correct option, ≥2 options, positive points).
+						</p>
+					</div>
+					<button
+						type="button"
+						onclick={downloadSampleCsv}
+						class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+					>
+						Download Sample CSV
+					</button>
+				</div>
+
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div>
+						<label for="mcqFile" class="block text-[11px] font-medium text-slate-700">
+							Upload .csv or .json file
+						</label>
+						<input
+							id="mcqFile"
+							name="mcqFile"
+							type="file"
+							accept=".csv,.json,text/csv,application/json"
+							class="mt-1 block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#4F46E5] hover:file:bg-indigo-50"
+						/>
+					</div>
+					<div>
+						<label for="uploadConceptId" class="block text-[11px] font-medium text-slate-700">
+							Map Uploaded MCQs to Concept (optional)
+						</label>
+						<select
+							id="uploadConceptId"
+							name="conceptId"
+							class="mt-1 block w-full rounded-lg border-slate-300 bg-white text-xs"
+						>
+							<option value="">No specific concept mapping</option>
+							{#each data.concepts as c (c.id)}
+								<option value={c.id}>{c.title}</option>
+							{/each}
+						</select>
+					</div>
+				</div>
+
+				<div>
+					<label for="mcqText" class="block text-[11px] font-medium text-slate-700">
+						Or paste CSV / JSON directly
+					</label>
+					<textarea
+						id="mcqText"
+						name="mcqText"
+						rows="4"
+						placeholder={data.sampleCsv}
+						class="mt-1 block w-full rounded-lg border-slate-300 bg-white font-mono text-[11px]"
+					></textarea>
+				</div>
+
+				<div class="flex justify-end">
+					<button
+						type="submit"
+						class="rounded-lg bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700"
+					>
+						Upload &amp; Validate MCQs
+					</button>
+				</div>
+			</form>
+		{/if}
 
 		{#if showManualEditor}
 			<form

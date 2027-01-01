@@ -213,6 +213,50 @@ export const settingCategoryEnum = pgEnum('setting_category', [
 	'security'
 ]);
 
+export const importFileExtensionEnum = pgEnum('import_file_extension', ['pdf', 'docx', 'txt']);
+export const documentImportStatusEnum = pgEnum('document_import_status', [
+	'uploaded',
+	'extracting',
+	'analyzing',
+	'awaiting_review',
+	'partially_approved',
+	'approved',
+	'rejected',
+	'failed'
+]);
+export const importReviewItemTypeEnum = pgEnum('import_review_item_type', [
+	'chapter',
+	'topic',
+	'concept',
+	'learning_objective',
+	'relationship',
+	'teaching_material',
+	'question'
+]);
+export const importReviewStatusEnum = pgEnum('import_review_status', [
+	'pending',
+	'approved',
+	'rejected',
+	'published'
+]);
+export const aiProviderEnum = pgEnum('ai_provider', ['openrouter', 'groq']);
+export const aiTaskPurposeEnum = pgEnum('ai_task_purpose', [
+	'curriculum_extraction',
+	'explanation_generation',
+	'question_generation',
+	'misconception_assistance',
+	'feedback_generation',
+	'practice_recommendation',
+	'general'
+]);
+export const aiUsageStatusEnum = pgEnum('ai_usage_status', [
+	'success',
+	'fallback_success',
+	'error',
+	'timeout',
+	'rate_limited'
+]);
+
 // --- 1. Identity & Institutions ---
 
 export const users = pgTable(
@@ -853,3 +897,83 @@ export const notifications = pgTable(
 	},
 	(table) => [index('notifications_user_read_idx').on(table.userId, table.isRead, table.createdAt)]
 );
+
+// --- 7. Canonical Source Document Imports, AI Usage & Audit Logs ---
+
+export const documentImports = pgTable('document_imports', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	uploadedBy: uuid('uploaded_by')
+		.notNull()
+		.references(() => users.id, { onDelete: 'restrict' }),
+	institutionId: uuid('institution_id').references(() => institutions.id, {
+		onDelete: 'set null'
+	}),
+	targetCurriculumId: uuid('target_curriculum_id').references(() => curricula.id, {
+		onDelete: 'set null'
+	}),
+	fileName: text('file_name').notNull(),
+	mimeType: text('mime_type').notNull(),
+	fileExtension: importFileExtensionEnum('file_extension').notNull(),
+	sizeBytes: integer('size_bytes').notNull(),
+	sha256Checksum: text('sha256_checksum').notNull(),
+	storageUrl: text('storage_url'),
+	cloudinaryPublicId: text('cloudinary_public_id'),
+	extractedText: text('extracted_text'),
+	status: documentImportStatusEnum('status').notNull().default('uploaded'),
+	errorMessage: text('error_message'),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const importReviewItems = pgTable('import_review_items', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	importId: uuid('import_id')
+		.notNull()
+		.references(() => documentImports.id, { onDelete: 'cascade' }),
+	itemType: importReviewItemTypeEnum('item_type').notNull(),
+	proposedPayloadJson: jsonb('proposed_payload_json').$type<Record<string, unknown>>().notNull(),
+	editedPayloadJson: jsonb('edited_payload_json').$type<Record<string, unknown> | null>(),
+	sourceReference: text('source_reference').notNull(),
+	confidenceScore: numeric('confidence_score', { precision: 4, scale: 3 })
+		.default('0.800')
+		.notNull(),
+	reviewStatus: importReviewStatusEnum('review_status').notNull().default('pending'),
+	reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+	reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+	publishedEntityId: uuid('published_entity_id'),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const aiUsageLogs = pgTable('ai_usage_logs', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	provider: aiProviderEnum('provider').notNull(),
+	modelId: text('model_id').notNull(),
+	taskPurpose: aiTaskPurposeEnum('task_purpose').notNull(),
+	actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+	institutionId: uuid('institution_id').references(() => institutions.id, { onDelete: 'set null' }),
+	promptTokens: integer('prompt_tokens').notNull().default(0),
+	completionTokens: integer('completion_tokens').notNull().default(0),
+	totalTokens: integer('total_tokens').notNull().default(0),
+	latencyMs: integer('latency_ms').notNull().default(0),
+	status: aiUsageStatusEnum('status').notNull(),
+	errorCode: text('error_code'),
+	correlationId: text('correlation_id'),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const auditLogs = pgTable('audit_logs', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+	actorRole: text('actor_role'),
+	action: text('action').notNull(),
+	resourceType: text('resource_type').notNull(),
+	resourceId: text('resource_id'),
+	beforeJson: jsonb('before_json').$type<Record<string, unknown> | null>(),
+	afterJson: jsonb('after_json').$type<Record<string, unknown> | null>(),
+	metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().default({}).notNull(),
+	ipAddress: text('ip_address'),
+	userAgent: text('user_agent'),
+	correlationId: text('correlation_id').notNull(),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
