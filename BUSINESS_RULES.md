@@ -1,15 +1,23 @@
 # Business Rules — Teacher Application (`edtech_ai_teacher`)
 
-This document codifies the domain, pedagogical, authorization, and governance rules enforced by the Teacher Application. Rules marked **[Canonical Contract Required]** depend on exact formulas, enums, or thresholds owned by `edtech_ai_admin` and must not be invented locally.
+This document codifies the domain, pedagogical, authorization, and governance rules enforced by the Teacher Application against the canonical `edtech_ai_admin` Neon PostgreSQL contract.
+
+---
+
+## 0. Admin vs. Teacher Ownership Boundary
+
+- **Admin (`edtech_ai_admin`)**: Owns schools/institutions, user accounts, roles, classes (`classrooms` with grade + subject), teacher/student assignments (`classroom_memberships`), platform policies, and global curriculum/model governance.
+- **Teacher (`edtech_ai_teacher`)**: Sole owner of uploading and managing lecture documents/textbook PDFs/DOCX/TXT, 5-stage learning content (`teaching_materials`), assessments (`assessments`, Foundation & Maze `chapter_assessment_configs`), and operating the Mathematical Reasoning Classification Workbench—strictly scoped to classes actively assigned to them by Admin.
+- **Student (`edtech_ai_student`)**: Consumer of Teacher-published lectures, Foundation tests, Maze assessments, and approved reasoning models.
 
 ---
 
 ## 1. Role & Ownership Authorization Rules
 
-1. **Strict Teacher Scope**: A teacher may access only their own account, classrooms assigned to/owned by them, students enrolled in those classrooms, curriculum permitted for their institution/classrooms, and assessments/analytics/interventions belonging to those scopes.
-2. **Server-Side Enforcement**: Every `+page.server.ts`, form action, and `+server.ts` endpoint must re-verify session validity, role permissions, and resource ownership. Client-side UI hiding is never a security boundary.
-3. **Anti-IDOR**: Supplying another teacher's `classroomId`, an unrelated `studentId`, or an unauthorized `assessmentId` in URL parameters or request payloads must be rejected server-side (`403`/`404`).
-4. **Curriculum Governance**: Centrally managed curricula and concept graphs are published by Admin. Teachers may propose edits/additions only where policy permits; proposals never auto-publish into the canonical curriculum.
+1. **Admin-Assigned Classes Only**: Teachers do **not** self-create classrooms (`canCreateClassrooms = false`; `POST /classrooms?/create` returns `403`). Teachers operate strictly inside classrooms where they hold an active `lead_teacher` or `co_teacher` row in `classroom_memberships`.
+2. **Server-Side Enforcement**: Every `+page.server.ts`, form action, and `+server.ts` endpoint re-verifies session validity (`sessions.token_hash`, `app_scope = 'teacher'`), role permissions, and classroom/resource ownership via `requireTeacher`, `requireClassroomOwner`, `requireStudentAccess`, and `requireAssessmentOwner`. Client-side UI hiding is never a security boundary.
+3. **Anti-IDOR**: Supplying another teacher's `classroomId`, an unrelated `studentId`, or an unauthorized `assessmentId` in URL parameters or request payloads is rejected server-side (`403`/`404`).
+4. **Content & Reasoning Model Governance**: Teachers author, edit, publish, unpublish, and delete their own classroom-scoped 5-stage lecture materials and chapter/topic/concept structure for their assigned classes' subjects. Classroom-scoped reasoning model proposals may be reviewed within teacher scope; global/shared reasoning model proposals (`scope = 'global'`) are submitted as `pending` for Admin approval and never mutate approved models directly from AI output.
 
 ## 2. Adjustable Friction & Settings Precedence
 

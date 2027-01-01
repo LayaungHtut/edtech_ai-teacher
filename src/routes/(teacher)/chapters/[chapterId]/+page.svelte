@@ -12,6 +12,7 @@
 
 	let activeTab = $state<TabKey>('classify');
 	let expandedNodeId = $state<string | null>(data.workbench.model?.nodes[0]?.id ?? null);
+	let editingMaterialId = $state<string | null>(null);
 
 	// AI classification state
 	let selectedQuestionId = $state(data.workbench.questions[0]?.questionId ?? '');
@@ -121,8 +122,8 @@
 	{#if activeTab === 'sources'}
 		<div class="grid gap-6 lg:grid-cols-2">
 			<Card
-				title="Upload Source Document (PDF / TXT)"
-				subtitle="Server validates file size (≤25 MB), MIME, %PDF- magic bytes, and SHA-256. Stored as Awaiting Review—never auto-published."
+				title="Upload Lecture / Source Document (PDF / DOCX / TXT)"
+				subtitle="Server validates file size (≤25 MB), MIME, magic bytes (%PDF- / DOCX), and SHA-256. Persisted to document_imports + source_documents as Awaiting Review."
 			>
 				<form
 					method="POST"
@@ -131,10 +132,16 @@
 					{@attach enhance()}
 					class="space-y-3"
 				>
+					<select name="classroomId" class="block w-full rounded-lg border-slate-300 text-xs">
+						<option value="">Scope to assigned class (optional)…</option>
+						{#each data.teacherClassrooms as room (room.id)}
+							<option value={room.id}>{room.name}</option>
+						{/each}
+					</select>
 					<input
 						name="sourceFile"
 						type="file"
-						accept=".pdf,.txt,application/pdf,text/plain"
+						accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
 						required
 						class="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#4F46E5]"
 					/>
@@ -226,10 +233,32 @@
 	<!-- TAB 2: LEARNING CONTENT (5 STAGES) -->
 	{#if activeTab === 'learning'}
 		<Card
+			title="Organize Chapter Topic &amp; Concept"
+			subtitle="Create a topic and concept inside this chapter so you can attach 5-stage lecture materials immediately."
+		>
+			<form method="POST" action="?/createTopicAndConcept" {@attach enhance()} class="grid gap-3 sm:grid-cols-3">
+				<input name="topicTitle" required placeholder="Topic title (e.g., 5.1 Counting Principles)" class="rounded-lg border-slate-300 text-xs" />
+				<input name="conceptName" required placeholder="Concept name (e.g., Multiplication Principle)" class="rounded-lg border-slate-300 text-xs" />
+				<input name="description" placeholder="Short concept summary" class="rounded-lg border-slate-300 text-xs" />
+				<div class="flex justify-end sm:col-span-3">
+					<button type="submit" class="rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 text-xs font-medium text-[#4F46E5] hover:bg-indigo-100">
+						+ Add Topic &amp; Concept
+					</button>
+				</div>
+			</form>
+		</Card>
+
+		<Card
 			title="Author Chapter Learning Content (5 Student-Facing Stages)"
-			subtitle="Author structured stages with explicit applicability conditions and limitations."
+			subtitle="Author structured stages strictly scoped to your assigned classroom with explicit applicability conditions and limitations."
 		>
 			<form method="POST" action="?/saveLearningMaterial" {@attach enhance()} class="grid gap-3 sm:grid-cols-2">
+				<select name="classroomId" required class="rounded-lg border-slate-300 text-xs">
+					<option value="">Select assigned classroom…</option>
+					{#each data.teacherClassrooms as room (room.id)}
+						<option value={room.id}>Classroom: {room.name}</option>
+					{/each}
+				</select>
 				<select name="conceptId" required class="rounded-lg border-slate-300 text-xs">
 					<option value="">Select chapter concept…</option>
 					{#each data.concepts as c (c.id)}
@@ -243,18 +272,12 @@
 					<option value="worked_examples">4. Worked Examples (example_problems)</option>
 					<option value="real_life_examples">5. Real-Life Examples (real_life_examples)</option>
 				</select>
-				<input name="title" required placeholder="Lesson title…" class="rounded-lg border-slate-300 text-xs" />
 				<select name="status" class="rounded-lg border-slate-300 text-xs">
 					<option value="draft">Draft</option>
 					<option value="in_review">In Review</option>
 					<option value="published">Published (Classroom Scope)</option>
 				</select>
-				<select name="classroomId" class="rounded-lg border-slate-300 text-xs">
-					<option value="">All My Classrooms</option>
-					{#each data.teacherClassrooms as room (room.id)}
-						<option value={room.id}>Classroom: {room.name}</option>
-					{/each}
-				</select>
+				<input name="title" required placeholder="Lesson title…" class="rounded-lg border-slate-300 text-xs" />
 				<input name="sourceRef" placeholder="Source citation (e.g., Printed p.140 / PDF p.1)" class="rounded-lg border-slate-300 text-xs" />
 				<textarea name="bodyMarkdown" required rows="3" placeholder="Lesson explanation / steps / worked example…" class="rounded-lg border-slate-300 text-xs sm:col-span-2"></textarea>
 				<textarea name="conditionsNote" rows="2" placeholder="Applicability conditions & limitations…" class="rounded-lg border-slate-300 text-xs sm:col-span-2"></textarea>
@@ -281,6 +304,73 @@
 								</div>
 							</div>
 							<p class="mt-2 whitespace-pre-line text-slate-600">{mat.bodyMarkdown}</p>
+							{#if mat.sourceScope === 'teacher'}
+								{#if editingMaterialId === mat.id}
+									<form
+										method="POST"
+										action="?/updateLearningMaterial"
+										{@attach enhance(() => {
+											return async ({ update }) => {
+												editingMaterialId = null;
+												await update();
+											};
+										})}
+										class="mt-3 space-y-2 border-t border-slate-100 pt-3"
+									>
+										<input type="hidden" name="materialId" value={mat.id} />
+										<input
+											name="title"
+											required
+											value={mat.title}
+											class="w-full rounded-lg border-slate-300 text-xs"
+											placeholder="Lesson title"
+										/>
+										<textarea
+											name="bodyMarkdown"
+											required
+											rows="3"
+											class="w-full rounded-lg border-slate-300 text-xs"
+											placeholder="Lesson body"
+										>{mat.bodyMarkdown}</textarea>
+										<div class="flex justify-end gap-2">
+											<button
+												type="button"
+												onclick={() => (editingMaterialId = null)}
+												class="rounded-lg border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50"
+											>
+												Cancel
+											</button>
+											<button
+												type="submit"
+												class="rounded-lg bg-[#4F46E5] px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+											>
+												Save Changes
+											</button>
+										</div>
+									</form>
+								{:else}
+									<div class="mt-3 flex justify-end gap-3 border-t border-slate-100 pt-2.5">
+										<button
+											type="button"
+											onclick={() => (editingMaterialId = mat.id)}
+											class="font-medium text-slate-700 hover:underline"
+										>
+											Edit
+										</button>
+										<form method="POST" action="?/toggleMaterialPublish" {@attach enhance()}>
+											<input type="hidden" name="materialId" value={mat.id} />
+											<input type="hidden" name="nextStatus" value={mat.status === 'published' ? 'unpublished' : 'published'} />
+											<button type="submit" class="font-medium text-[#4F46E5] hover:underline">
+												{mat.status === 'published' ? 'Unpublish' : 'Publish'}
+											</button>
+										</form>
+										<form method="POST" action="?/deleteLearningMaterial" {@attach enhance()}>
+											<input type="hidden" name="materialId" value={mat.id} />
+											<button type="submit" class="text-[#DC2626] hover:underline">Delete</button>
+										</form>
+									</div>
+								{/if}
+							{/if}
 						</div>
 					{/each}
 				</div>
@@ -633,6 +723,52 @@
 
 	<!-- TAB 6: FOUNDATION, MAZE & PUBLICATION -->
 	{#if activeTab === 'stages'}
+		<Card
+			title="Configure &amp; Publish Foundation → Maze Stages"
+			subtitle="Bind an assigned class's Foundation MCQ test and Maze MCQ test directly to canonical chapter_assessment_configs."
+		>
+			<form method="POST" action="?/saveChapterStageConfig" {@attach enhance()} class="grid gap-3 sm:grid-cols-3">
+				<select name="classroomId" required class="rounded-lg border-slate-300 text-xs">
+					<option value="">Select assigned class…</option>
+					{#each data.teacherClassrooms as room (room.id)}
+						<option value={room.id}>{room.name}</option>
+					{/each}
+				</select>
+				<select name="foundationAssessmentId" required class="rounded-lg border-slate-300 text-xs">
+					<option value="">Select Foundation Assessment…</option>
+					{#each data.assessmentReadiness as a (a.id)}
+						<option value={a.id}>{a.title} ({a.questionCount} MCQs)</option>
+					{/each}
+				</select>
+				<select name="mazeAssessmentId" required class="rounded-lg border-slate-300 text-xs">
+					<option value="">Select Maze Assessment…</option>
+					{#each data.assessmentReadiness as a (a.id)}
+						<option value={a.id}>{a.title} ({a.questionCount} MCQs)</option>
+					{/each}
+				</select>
+				<div>
+					<label for="passThresholdPct" class="block text-[11px] font-medium text-slate-600">Pass Threshold (%)</label>
+					<input id="passThresholdPct" name="passThresholdPct" type="number" min="1" max="100" value="70" class="mt-1 block w-full rounded-lg border-slate-300 font-mono text-xs" />
+				</div>
+				<div>
+					<label for="maxFoundationAttempts" class="block text-[11px] font-medium text-slate-600">Max Foundation Attempts</label>
+					<input id="maxFoundationAttempts" name="maxFoundationAttempts" type="number" min="1" max="20" value="3" class="mt-1 block w-full rounded-lg border-slate-300 font-mono text-xs" />
+				</div>
+				<div>
+					<label for="publicationStatus" class="block text-[11px] font-medium text-slate-600">Publication Status</label>
+					<select id="publicationStatus" name="publicationStatus" class="mt-1 block w-full rounded-lg border-slate-300 text-xs">
+						<option value="draft">Draft</option>
+						<option value="published">Published (Live for Students)</option>
+					</select>
+				</div>
+				<div class="flex justify-end sm:col-span-3">
+					<button type="submit" class="rounded-lg bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700">
+						Save Stage Configuration
+					</button>
+				</div>
+			</form>
+		</Card>
+
 		<Card
 			title="Canonical Foundation → Maze Stage Configurations ({data.workbench.chapterStageConfigs.length})"
 			subtitle="Loaded directly from Admin's canonical chapter_assessment_configs table (never inferred by title or difficulty)."

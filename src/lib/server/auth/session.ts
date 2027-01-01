@@ -125,7 +125,7 @@ export async function loadTeacherAuthorization(
 		fullName,
 		role: isAdmin ? 'admin' : 'teacher',
 		institutionId,
-		canCreateClassrooms: true,
+		canCreateClassrooms: false, // Admin owns class creation & teacher assignment
 		canProposeCurriculum: true,
 		canCreateMaterials: true
 	};

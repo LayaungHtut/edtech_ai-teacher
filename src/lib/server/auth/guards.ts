@@ -34,30 +34,25 @@ export function requireTeacher(
 }
 
 /**
- * Returns IDs of all classrooms where this teacher is lead_teacher, co_teacher, or creator.
+ * Returns IDs of all classrooms actively assigned to this teacher by Admin
+ * via classroom_memberships (role in lead_teacher/co_teacher and status = active).
  */
 export async function getTeacherClassroomIds(
 	teacherId: string,
 	db: AppDatabase = getDb()
 ): Promise<string[]> {
-	const [createdRows, membershipRows] = await Promise.all([
-		db
-			.select({ id: classrooms.id })
-			.from(classrooms)
-			.where(eq(classrooms.createdBy, teacherId)),
-		db
-			.select({ id: classroomMemberships.classroomId })
-			.from(classroomMemberships)
-			.where(
-				and(
-					eq(classroomMemberships.userId, teacherId),
-					eq(classroomMemberships.status, 'active'),
-					inArray(classroomMemberships.role, ['lead_teacher', 'co_teacher'])
-				)
+	const membershipRows = await db
+		.select({ id: classroomMemberships.classroomId })
+		.from(classroomMemberships)
+		.where(
+			and(
+				eq(classroomMemberships.userId, teacherId),
+				eq(classroomMemberships.status, 'active'),
+				inArray(classroomMemberships.role, ['lead_teacher', 'co_teacher'])
 			)
-	]);
+		);
 
-	return Array.from(new Set([...createdRows.map((r) => r.id), ...membershipRows.map((r) => r.id)]));
+	return Array.from(new Set(membershipRows.map((r) => r.id)));
 }
 
 /**

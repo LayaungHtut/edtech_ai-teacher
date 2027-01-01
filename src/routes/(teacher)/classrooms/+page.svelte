@@ -6,26 +6,21 @@
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 
 	let { data, form }: PageProps & { form: ActionData } = $props();
-	let showCreateForm = $state(false);
 </script>
 
 <div class="space-y-6">
-	<div class="flex flex-wrap items-center justify-between gap-4">
+	<div class="flex flex-wrap items-start justify-between gap-4">
 		<div>
-			<h1 class="text-2xl font-semibold text-slate-900">Classrooms</h1>
+			<h1 class="text-2xl font-semibold text-slate-900">Assigned Classrooms</h1>
 			<p class="mt-1 text-sm text-slate-500">
-				Manage your assigned classrooms, student rosters, enrollment requests, and friction settings.
+				Manage rosters, student groups, adjustable friction settings, lectures, assessments, and analytics for classes assigned to you by Admin.
 			</p>
 		</div>
-		{#if data.canCreateClassrooms}
-			<button
-				type="button"
-				onclick={() => (showCreateForm = !showCreateForm)}
-				class="rounded-lg bg-[#4F46E5] px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-			>
-				{showCreateForm ? 'Close Form' : 'New Classroom'}
-			</button>
-		{/if}
+		<Badge variant="indigo">Admin-Assigned Classes</Badge>
+	</div>
+
+	<div class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+		School administrators create classes (grade &amp; subject) and assign teachers. Within your assigned classes, you exclusively own uploading lectures, authoring 5-stage learning content, managing assessments, and running the classification workbench.
 	</div>
 
 	{#if form?.error}
@@ -34,95 +29,10 @@
 		</div>
 	{/if}
 
-	{#if showCreateForm}
-		<Card title="Create Classroom" subtitle="Assigned to your institution and curriculum scope.">
-			<form method="POST" action="?/create" {@attach enhance()} class="grid gap-4 sm:grid-cols-2">
-				<div>
-					<label for="name" class="block text-xs font-medium text-slate-700">Classroom Name</label>
-					<input
-						id="name"
-						name="name"
-						required
-						class="mt-1 block w-full rounded-lg border-slate-300 text-sm"
-						placeholder="Grade 10 Algebra — Section A"
-					/>
-				</div>
-				<div>
-					<label for="academicPeriod" class="block text-xs font-medium text-slate-700">
-						Academic Period
-					</label>
-					<input
-						id="academicPeriod"
-						name="academicPeriod"
-						required
-						class="mt-1 block w-full rounded-lg border-slate-300 text-sm"
-						placeholder="2026–2027 Term 1"
-					/>
-				</div>
-				<div>
-					<label for="curriculumId" class="block text-xs font-medium text-slate-700">Curriculum</label>
-					<select id="curriculumId" name="curriculumId" required class="mt-1 block w-full rounded-lg border-slate-300 text-sm">
-						<option value="">Select curriculum…</option>
-						{#each data.options.curricula as item (item.id)}
-							<option value={item.id}>{item.name}</option>
-						{/each}
-					</select>
-				</div>
-				<div>
-					<label for="subjectId" class="block text-xs font-medium text-slate-700">Subject</label>
-					<select id="subjectId" name="subjectId" required class="mt-1 block w-full rounded-lg border-slate-300 text-sm">
-						<option value="">Select subject…</option>
-						{#each data.options.subjects as item (item.id)}
-							<option value={item.id}>{item.name}</option>
-						{/each}
-					</select>
-				</div>
-				<div>
-					<label for="academicLevelId" class="block text-xs font-medium text-slate-700">
-						Academic Level
-					</label>
-					<select id="academicLevelId" name="academicLevelId" required class="mt-1 block w-full rounded-lg border-slate-300 text-sm">
-						<option value="">Select level…</option>
-						{#each data.options.levels as item (item.id)}
-							<option value={item.id}>{item.name}</option>
-						{/each}
-					</select>
-				</div>
-				<div>
-					<label for="enrollmentStatus" class="block text-xs font-medium text-slate-700">
-						Enrollment Status
-					</label>
-					<select id="enrollmentStatus" name="enrollmentStatus" class="mt-1 block w-full rounded-lg border-slate-300 text-sm">
-						<option value="INVITE_ONLY">Invite Only</option>
-						<option value="OPEN">Open</option>
-						<option value="CLOSED">Closed</option>
-					</select>
-				</div>
-				<div class="sm:col-span-2">
-					<label for="description" class="block text-xs font-medium text-slate-700">Description</label>
-					<textarea
-						id="description"
-						name="description"
-						rows="2"
-						class="mt-1 block w-full rounded-lg border-slate-300 text-sm"
-					></textarea>
-				</div>
-				<div class="flex justify-end sm:col-span-2">
-					<button
-						type="submit"
-						class="rounded-lg bg-[#4F46E5] px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-					>
-						Create Classroom
-					</button>
-				</div>
-			</form>
-		</Card>
-	{/if}
-
 	{#if data.classrooms.length === 0}
 		<EmptyState
 			title="No classrooms assigned yet"
-			description="Create your first classroom or contact your institution administrator to be assigned."
+			description="Ask your school administrator to assign you to a class (grade + subject) via the Admin portal."
 		/>
 	{:else}
 		<div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

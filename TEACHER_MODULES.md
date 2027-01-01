@@ -18,10 +18,16 @@ Every module below must be backed by the shared Neon PostgreSQL database (no har
 - **States**: Explicit loading skeletons, empty states with next actions, and recoverable error banners.
 
 ## 2. Classroom Management (`/classrooms`)
-- Create classroom (where institution/role policy permits), edit metadata, archive/unarchive, and view classroom details.
-- **Classroom Fields**: Name, description, subject, academic level, assigned curriculum, teacher(s), academic period, enrollment status.
-- **Roster & Enrollment**: Invite students (code/link or direct invite per shared contract), add/remove students, approve/reject enrollment requests, view student lists and profiles, organize student groups within a classroom.
-- **Classroom Switcher**: Global persistent switcher in the sidebar/topbar for teachers managing multiple classrooms.
+- **Admin-Assigned Classes Only**: Admins create schools, accounts, and classes (grade + subject) and assign teachers via `classroom_memberships` (`lead_teacher` / `co_teacher`, `status = 'active'`). Self-service classroom creation is disabled for teachers (`403`).
+- **Teacher Classroom Operations**: View assigned classes, configure classroom settings and adjustable friction, manage student groups, inspect rosters and enrollment requests, and manage lectures, assessments, and analytics for assigned classes.
+- **Classroom Switcher**: Global persistent switcher in the sidebar/topbar for teachers assigned to multiple classrooms.
+
+## 2.5. Chapter Content & Mathematical Reasoning Workbench (`/chapters` & `/chapters/[chapterId]`)
+- **Grade → Subject → Chapter Workspace**: Scoped to the subjects of the teacher's Admin-assigned classrooms. Teachers can organize chapters, topics, and concepts within their assigned class's subject so they are never blocked waiting for Admin to upload lecture content.
+- **Source Upload & Review**: Upload textbook PDFs, DOCX, and TXT lecture documents (server-side magic-byte, size, and SHA-256 validation) into `document_imports`, `source_documents`, `source_locators`, and `import_review_items` (`awaiting_review`, never auto-published), plus signed Cloudinary visuals (`media_assets`).
+- **5-Stage Lecture Authoring**: Full teacher CRUD (create, edit, publish, unpublish, delete) on classroom-scoped `teaching_materials` (`visuals`, `derivation`, `step_by_step`, `example_problems`, `real_life_examples`).
+- **Mathematical Reasoning Classification Workbench**: Durable Neon PostgreSQL-backed loop (`reasoning_models`, `reasoning_model_versions`, `reasoning_node_revisions`, `reasoning_node_relationships`, `question_classification_reports`, `classification_node_links`, `reasoning_model_proposals`, `classification_recheck_queue`) for exploring nodes, running AI classification, reviewing standardized reports, submitting proposals, and tracking rechecks.
+- **Foundation & Maze Stage Configuration**: Configure and publish `chapter_assessment_configs` linking a chapter in an assigned classroom to its Foundation MCQ assessment, Maze MCQ assessment, pass threshold, attempts, cooldown, and feedback release policy.
 
 ## 3. Curriculum & Interactive Concept Map (`/curriculum`)
 - **Hierarchy Navigator**: `Curriculum → Subject → Academic Level → Chapter → Topic → Concept`.

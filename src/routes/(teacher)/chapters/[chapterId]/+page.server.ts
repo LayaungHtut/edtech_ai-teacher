@@ -1,13 +1,19 @@
 import { error, fail } from '@sveltejs/kit';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
-import { getTeacherClassroomIds, requireTeacher } from '#lib/server/auth/guards';
+import {
+	getTeacherClassroomIds,
+	requireAssessmentOwner,
+	requireClassroomOwner,
+	requireTeacher
+} from '#lib/server/auth/guards';
 import {
 	academicLevels,
 	answerOptions,
 	assessmentAssignments,
 	assessmentQuestions,
 	assessments,
+	chapterAssessmentConfigs,
 	chapters,
 	classrooms,
 	concepts,
@@ -17,6 +23,8 @@ import {
 	importReviewItems,
 	questionClassificationReports,
 	reasoningModelProposals,
+	sourceDocuments,
+	sourceLocators,
 	subjects,
 	teachingMaterials,
 	topics
@@ -195,13 +203,19 @@ export const actions: Actions = {
 		const teacher = requireTeacher(locals);
 		const fd = await request.formData();
 		const file = fd.get('sourceFile');
+		const classroomId = String(fd.get('classroomId') ?? '').trim();
 		const pdfPage = Number(fd.get('pdfPage') ?? 4);
-		const printedPage = Number(fd.get('printedPage') ?? 143);
+		const printedPage = String(fd.get('printedPage') ?? '143').trim();
 		const sectionRef = String(fd.get('sectionRef') ?? 'Exercise 5.1, Question 1').trim();
 		const excerpt = String(fd.get('excerpt') ?? '').trim();
 
 		if (!(file instanceof File) || file.size === 0) {
-			return fail(400, { error: 'Please select a PDF or TXT source document.' });
+			return fail(400, { error: 'Please select a PDF, DOCX, or TXT lecture/source document.' });
+		}
+
+		const db = getDb();
+		if (classroomId) {
+			await requireClassroomOwner(teacher.id, classroomId, db);
 		}
 
 		const bytes = new Uint8Array(await file.arrayBuffer());
@@ -215,7 +229,6 @@ export const actions: Actions = {
 			return fail(400, { error: validated.error });
 		}
 
-		const db = getDb();
 		const [createdImport] = await db
 			.insert(documentImports)
 			.values({
@@ -232,6 +245,39 @@ export const actions: Actions = {
 			.returning({ id: documentImports.id });
 
 		if (createdImport) {
+			const sourceCode = `SRC-TEACHER-${validated.data.sha256Checksum.slice(0, 10).toUpperCase()}`;
+			const [srcDoc] = await db
+				.insert(sourceDocuments)
+				.values({
+					sourceCode,
+					revision: 1,
+					documentImportId: createdImport.id,
+					storageReference: `private://imports/${createdImport.id}/${validated.data.fileName}`,
+					sha256Checksum: validated.data.sha256Checksum,
+					originalFilename: validated.data.fileName,
+					title: validated.data.fileName,
+					extractionState: excerpt ? 'extracted' : 'uploaded',
+					reviewState: 'in_review',
+					institutionId: teacher.institutionId || null,
+					classroomId: classroomId || null,
+					uploadedBy: teacher.id
+				})
+				.onConflictDoNothing()
+				.returning({ id: sourceDocuments.id });
+
+			if (srcDoc) {
+				await db.insert(sourceLocators).values({
+					sourceDocumentId: srcDoc.id,
+					sourceRevision: 1,
+					pdfPageIndex: Number.isFinite(pdfPage) && pdfPage > 0 ? pdfPage : 1,
+					printedPageLabel: printedPage || null,
+					sectionLabel: sectionRef,
+					itemType: 'exercise',
+					extractedExcerpt: excerpt || null,
+					provenanceOrigin: excerpt ? 'human_verified' : 'extracted'
+				});
+			}
+
 			await db.insert(importReviewItems).values({
 				importId: createdImport.id,
 				itemType: 'question',
@@ -241,17 +287,63 @@ export const actions: Actions = {
 					printedPage,
 					excerpt:
 						excerpt ||
-						'Manual verification required: inspect rendered PDF page before approving extracted notation.'
+						'Manual verification required: inspect rendered page before approving extracted notation.'
 				},
-				sourceReference: `PDF p.${pdfPage} / Printed p.${printedPage} — ${sectionRef}`,
+				sourceReference: `PDF p.${pdfPage} / Printed p.${printedPage || '?'} — ${sectionRef}`,
 				confidenceScore: excerpt ? '0.850' : '0.400',
 				reviewStatus: 'pending'
 			});
 		}
 
 		return {
-			successMessage: `Source uploaded (${validated.data.sha256Checksum.slice(0, 12)}…) and queued in Awaiting Review. Nothing was auto-published.`
+			successMessage: `Lecture/source uploaded (${validated.data.sha256Checksum.slice(0, 12)}…) into document_imports + source_documents as Awaiting Review. Nothing was auto-published.`
 		};
+	},
+
+	createTopicAndConcept: async ({ locals, params, request }) => {
+		const teacher = requireTeacher(locals);
+		const fd = await request.formData();
+		const topicTitle = String(fd.get('topicTitle') ?? '').trim();
+		const conceptName = String(fd.get('conceptName') ?? '').trim();
+		const description = String(fd.get('description') ?? '').trim();
+
+		if (topicTitle.length < 2 || conceptName.length < 2) {
+			return fail(400, { error: 'Provide both a topic title and a concept name.' });
+		}
+
+		const db = getDb();
+		const ownedIds = await getTeacherClassroomIds(teacher.id, db);
+		if (ownedIds.length === 0) {
+			return fail(403, { error: 'You must be assigned to a class to organize chapter concepts.' });
+		}
+
+		const codeSuffix = Date.now().toString(36).slice(-4).toUpperCase();
+		const [topic] = await db
+			.insert(topics)
+			.values({
+				chapterId: params.chapterId,
+				code: `TOP-${codeSuffix}`,
+				title: topicTitle,
+				status: 'published'
+			})
+			.returning({ id: topics.id });
+
+		if (topic) {
+			const slug = conceptName
+				.toLowerCase()
+				.replace(/[^a-z0-9]+/g, '-')
+				.replace(/(^-|-$)/g, '');
+			await db.insert(concepts).values({
+				topicId: topic.id,
+				code: `CON-${codeSuffix}`,
+				name: conceptName,
+				slug: `${slug}-${codeSuffix.toLowerCase()}`,
+				description,
+				status: 'published'
+			});
+		}
+
+		return { successMessage: `Topic "${topicTitle}" and concept "${conceptName}" added.` };
 	},
 
 	saveLearningMaterial: async ({ locals, request }) => {
@@ -266,13 +358,15 @@ export const actions: Actions = {
 		const classroomId = String(fd.get('classroomId') ?? '').trim();
 		const status = String(fd.get('status') ?? 'draft') as 'draft' | 'in_review' | 'published';
 
-		if (!conceptId || title.length < 3 || bodyMarkdown.length < 10) {
+		if (!conceptId || !classroomId || title.length < 3 || bodyMarkdown.length < 10) {
 			return fail(400, {
-				error: 'Select a concept and provide a title (min 3 chars) and body (min 10 chars).'
+				error: 'Select an assigned classroom, concept, title (min 3 chars), and body (min 10 chars).'
 			});
 		}
 
 		const db = getDb();
+		await requireClassroomOwner(teacher.id, classroomId, db);
+
 		await db.insert(teachingMaterials).values({
 			conceptId,
 			teachingMode: STAGE_TO_MODE[stage] ?? 'visuals',
@@ -283,12 +377,213 @@ export const actions: Actions = {
 				sourceReference: sourceRef
 			},
 			sourceScope: 'teacher',
-			classroomId: classroomId || null,
+			classroomId,
 			status,
 			authorId: teacher.id
 		});
 
-		return { successMessage: `Chapter learning material saved as "${status}".` };
+		return { successMessage: `Chapter lecture material saved as "${status}".` };
+	},
+
+	updateLearningMaterial: async ({ locals, request }) => {
+		const teacher = requireTeacher(locals);
+		const fd = await request.formData();
+		const materialId = String(fd.get('materialId') ?? '').trim();
+		const title = String(fd.get('title') ?? '').trim();
+		const bodyMarkdown = String(fd.get('bodyMarkdown') ?? '').trim();
+		const conditionsNote = String(fd.get('conditionsNote') ?? '').trim();
+		const sourceRef = String(fd.get('sourceRef') ?? '').trim();
+
+		if (!materialId || title.length < 3 || bodyMarkdown.length < 10) {
+			return fail(400, {
+				error: 'Provide a valid title (min 3 chars) and body (min 10 chars) when updating lecture material.'
+			});
+		}
+
+		const db = getDb();
+		const [mat] = await db
+			.select()
+			.from(teachingMaterials)
+			.where(eq(teachingMaterials.id, materialId))
+			.limit(1);
+
+		if (!mat || mat.sourceScope !== 'teacher' || mat.authorId !== teacher.id) {
+			return fail(403, { error: 'You may only edit your own teacher-authored lecture materials.' });
+		}
+		if (mat.classroomId) {
+			await requireClassroomOwner(teacher.id, mat.classroomId, db);
+		}
+
+		await db
+			.update(teachingMaterials)
+			.set({
+				title,
+				bodyMarkdown,
+				structuredPayloadJson: {
+					...((mat.structuredPayloadJson as Record<string, unknown> | null) ?? {}),
+					conditionsAndLimitations: conditionsNote,
+					sourceReference: sourceRef
+				},
+				updatedAt: new Date()
+			})
+			.where(eq(teachingMaterials.id, mat.id));
+
+		return { successMessage: `Updated lecture material "${title}".` };
+	},
+
+	toggleMaterialPublish: async ({ locals, request }) => {
+		const teacher = requireTeacher(locals);
+		const fd = await request.formData();
+		const materialId = String(fd.get('materialId') ?? '');
+		const nextStatus = String(fd.get('nextStatus') ?? 'published') as 'published' | 'unpublished';
+
+		const db = getDb();
+		const [mat] = await db
+			.select()
+			.from(teachingMaterials)
+			.where(eq(teachingMaterials.id, materialId))
+			.limit(1);
+
+		if (!mat || mat.sourceScope !== 'teacher' || mat.authorId !== teacher.id) {
+			return fail(403, { error: 'You may only publish or unpublish your own lecture materials.' });
+		}
+		if (mat.classroomId) {
+			await requireClassroomOwner(teacher.id, mat.classroomId, db);
+		}
+
+		await db
+			.update(teachingMaterials)
+			.set({ status: nextStatus, updatedAt: new Date() })
+			.where(eq(teachingMaterials.id, mat.id));
+
+		return { successMessage: `Lecture material marked "${nextStatus}".` };
+	},
+
+	deleteLearningMaterial: async ({ locals, request }) => {
+		const teacher = requireTeacher(locals);
+		const fd = await request.formData();
+		const materialId = String(fd.get('materialId') ?? '');
+		const db = getDb();
+
+		const [mat] = await db
+			.select()
+			.from(teachingMaterials)
+			.where(eq(teachingMaterials.id, materialId))
+			.limit(1);
+
+		if (!mat || mat.sourceScope !== 'teacher' || mat.authorId !== teacher.id) {
+			return fail(403, { error: 'You may only delete your own teacher-authored lecture materials.' });
+		}
+		if (mat.classroomId) {
+			await requireClassroomOwner(teacher.id, mat.classroomId, db);
+		}
+
+		await db.delete(teachingMaterials).where(eq(teachingMaterials.id, mat.id));
+		return { successMessage: 'Lecture material deleted.' };
+	},
+
+	saveChapterStageConfig: async ({ locals, params, request }) => {
+		const teacher = requireTeacher(locals);
+		const fd = await request.formData();
+		const classroomId = String(fd.get('classroomId') ?? '').trim();
+		const foundationAssessmentId = String(fd.get('foundationAssessmentId') ?? '').trim();
+		const mazeAssessmentId = String(fd.get('mazeAssessmentId') ?? '').trim();
+		const passThresholdPct = String(fd.get('passThresholdPct') ?? '70').trim();
+		const maxFoundationAttempts = Number(fd.get('maxFoundationAttempts') ?? 3);
+		const retryCooldownMinutes = Number(fd.get('retryCooldownMinutes') ?? 0);
+		const feedbackReleasePolicy = String(fd.get('feedbackReleasePolicy') ?? 'after_submission') as
+			| 'after_submission'
+			| 'after_grading'
+			| 'after_due_date'
+			| 'never_keys';
+		const publicationStatus = String(fd.get('publicationStatus') ?? 'draft') as
+			| 'draft'
+			| 'published';
+
+		if (!classroomId || !foundationAssessmentId || !mazeAssessmentId) {
+			return fail(400, {
+				error: 'Select an assigned classroom, Foundation assessment, and Maze assessment.'
+			});
+		}
+		if (foundationAssessmentId === mazeAssessmentId) {
+			return fail(400, {
+				error: 'Foundation and Maze assessments must be distinct assessments.'
+			});
+		}
+
+		const db = getDb();
+		const room = await requireClassroomOwner(teacher.id, classroomId, db);
+		const [foundation, maze] = await Promise.all([
+			requireAssessmentOwner(teacher.id, foundationAssessmentId, db),
+			requireAssessmentOwner(teacher.id, mazeAssessmentId, db)
+		]);
+
+		const existing = await db
+			.select()
+			.from(chapterAssessmentConfigs)
+			.where(
+				and(
+					eq(chapterAssessmentConfigs.chapterId, params.chapterId),
+					eq(chapterAssessmentConfigs.classroomId, room.id)
+				)
+			)
+			.limit(1);
+
+		const now = new Date();
+		if (existing[0]) {
+			await db
+				.update(chapterAssessmentConfigs)
+				.set({
+					foundationAssessmentId: foundation.id,
+					foundationAssessmentVersion: foundation.version,
+					mazeAssessmentId: maze.id,
+					mazeAssessmentVersion: maze.version,
+					passThresholdPct: Number(passThresholdPct).toFixed(2),
+					maxFoundationAttempts:
+						Number.isFinite(maxFoundationAttempts) && maxFoundationAttempts > 0
+							? maxFoundationAttempts
+							: null,
+					retryCooldownMinutes:
+						Number.isFinite(retryCooldownMinutes) && retryCooldownMinutes >= 0
+							? retryCooldownMinutes
+							: 0,
+					feedbackReleasePolicy,
+					publicationStatus,
+					version: existing[0].version + 1,
+					publishedAt: publicationStatus === 'published' ? now : existing[0].publishedAt,
+					publishedBy: publicationStatus === 'published' ? teacher.id : existing[0].publishedBy,
+					updatedAt: now
+				})
+				.where(eq(chapterAssessmentConfigs.id, existing[0].id));
+		} else {
+			await db.insert(chapterAssessmentConfigs).values({
+				chapterId: params.chapterId,
+				curriculumId: room.curriculumId,
+				classroomId: room.id,
+				foundationAssessmentId: foundation.id,
+				foundationAssessmentVersion: foundation.version,
+				mazeAssessmentId: maze.id,
+				mazeAssessmentVersion: maze.version,
+				passThresholdPct: Number(passThresholdPct).toFixed(2),
+				maxFoundationAttempts:
+					Number.isFinite(maxFoundationAttempts) && maxFoundationAttempts > 0
+						? maxFoundationAttempts
+						: null,
+				retryCooldownMinutes:
+					Number.isFinite(retryCooldownMinutes) && retryCooldownMinutes >= 0
+						? retryCooldownMinutes
+						: 0,
+				feedbackReleasePolicy,
+				publicationStatus,
+				publishedAt: publicationStatus === 'published' ? now : null,
+				publishedBy: publicationStatus === 'published' ? teacher.id : null,
+				createdBy: teacher.id
+			});
+		}
+
+		return {
+			successMessage: `Chapter Foundation → Maze stage configuration saved as "${publicationStatus}".`
+		};
 	},
 
 	verifyReport: async ({ locals, request }) => {

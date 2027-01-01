@@ -54,6 +54,22 @@ describe('Chapter Workbench & Mathematical Classification Engine', () => {
 				bytes: spoofedPdf
 			}).valid
 		).toBe(false);
+
+		const validDocx = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00]);
+		const okDocx = validateSourceUpload({
+			fileName: 'Chapter_5_Lecture_Notes.docx',
+			mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+			bytes: validDocx
+		});
+		expect(okDocx.valid).toBe(true);
+
+		expect(
+			validateSourceUpload({
+				fileName: 'spoof.docx',
+				mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+				bytes: spoofedPdf
+			}).valid
+		).toBe(false);
 	});
 
 	it('strips answer keys, feedback, and worked solutions from Student-facing active assessment payloads', () => {

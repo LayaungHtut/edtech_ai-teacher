@@ -205,6 +205,16 @@ export const actions: Actions = {
 		}
 
 		const db = getDb();
+		const classroomId = String(fd.get('classroomId') ?? '').trim();
+		const ownedIds = await getTeacherClassroomIds(teacher.id, db);
+		if (ownedIds.length === 0) {
+			return fail(403, { error: 'You must be assigned to an active classroom to author lecture materials.' });
+		}
+		if (classroomId) {
+			await requireClassroomOwner(teacher.id, classroomId, db);
+		}
+		const targetClassroomId = classroomId || ownedIds[0]!;
+
 		const [created] = await db
 			.insert(teachingMaterials)
 			.values({
@@ -213,6 +223,7 @@ export const actions: Actions = {
 				title: parsed.data.title,
 				bodyMarkdown: parsed.data.body,
 				sourceScope: 'teacher',
+				classroomId: targetClassroomId,
 				status: 'published',
 				authorId: teacher.id
 			})
@@ -243,14 +254,25 @@ export const actions: Actions = {
 		const classroomId = String(fd.get('classroomId') ?? '');
 
 		const db = getDb();
-		if (classroomId) {
-			await requireClassroomOwner(teacher.id, classroomId, db);
+		if (!classroomId) {
+			return fail(400, { error: 'Select an assigned classroom to attach this material.' });
+		}
+		await requireClassroomOwner(teacher.id, classroomId, db);
+
+		const [mat] = await db
+			.select({ id: teachingMaterials.id, sourceScope: teachingMaterials.sourceScope, authorId: teachingMaterials.authorId })
+			.from(teachingMaterials)
+			.where(eq(teachingMaterials.id, materialId))
+			.limit(1);
+
+		if (!mat || (mat.sourceScope === 'teacher' && mat.authorId !== teacher.id)) {
+			return fail(403, { error: 'You may only assign your own lecture materials.' });
 		}
 
 		await db
 			.update(teachingMaterials)
-			.set({ classroomId: classroomId || null, updatedAt: new Date() })
-			.where(eq(teachingMaterials.id, materialId));
+			.set({ classroomId, updatedAt: new Date() })
+			.where(eq(teachingMaterials.id, mat.id));
 
 		return { successMessage: 'Teaching material assigned to classroom.' };
 	},

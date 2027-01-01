@@ -1,19 +1,20 @@
 import { createHash } from 'node:crypto';
 
 const PDF_MAGIC = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d]); // %PDF-
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]); // PK\x03\x04 (DOCX)
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export interface ValidatedSourceUpload {
 	fileName: string;
-	fileExtension: 'pdf' | 'txt';
+	fileExtension: 'pdf' | 'docx' | 'txt';
 	mimeType: string;
 	sizeBytes: number;
 	sha256Checksum: string;
 }
 
 /**
- * Server-side validation of uploaded chapter source documents.
- * Validates extension, MIME type, size limit, and magic bytes (%PDF- for PDFs).
+ * Server-side validation of uploaded chapter source/lecture documents.
+ * Validates extension, MIME type, size limit (<= 25 MB), and magic bytes (%PDF- for PDFs, PK for DOCX).
  * Treats uploaded bytes strictly as untrusted data.
  */
 export function validateSourceUpload(params: {
@@ -33,10 +34,14 @@ export function validateSourceUpload(params: {
 
 	const lower = cleanName.toLowerCase();
 	const isPdf = lower.endsWith('.pdf');
+	const isDocx = lower.endsWith('.docx');
 	const isTxt = lower.endsWith('.txt');
 
-	if (!isPdf && !isTxt) {
-		return { valid: false, error: 'Only PDF (.pdf) or plain text (.txt) source files are permitted.' };
+	if (!isPdf && !isDocx && !isTxt) {
+		return {
+			valid: false,
+			error: 'Only PDF (.pdf), Word (.docx), or plain text (.txt) lecture files are permitted.'
+		};
 	}
 
 	if (isPdf) {
@@ -49,14 +54,25 @@ export function validateSourceUpload(params: {
 		}
 	}
 
+	if (isDocx) {
+		const header = Buffer.from(params.bytes.subarray(0, 4));
+		if (header.length < 4 || !header.equals(ZIP_MAGIC)) {
+			return { valid: false, error: 'File failed DOCX magic-byte verification (ZIP header missing).' };
+		}
+	}
+
 	const sha256Checksum = createHash('sha256').update(params.bytes).digest('hex');
 
 	return {
 		valid: true,
 		data: {
 			fileName: cleanName,
-			fileExtension: isPdf ? 'pdf' : 'txt',
-			mimeType: isPdf ? 'application/pdf' : 'text/plain',
+			fileExtension: isPdf ? 'pdf' : isDocx ? 'docx' : 'txt',
+			mimeType: isPdf
+				? 'application/pdf'
+				: isDocx
+					? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+					: 'text/plain',
 			sizeBytes,
 			sha256Checksum
 		}
