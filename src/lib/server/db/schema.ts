@@ -257,6 +257,116 @@ export const aiUsageStatusEnum = pgEnum('ai_usage_status', [
 	'rate_limited'
 ]);
 
+export const feedbackReleasePolicyEnum = pgEnum('feedback_release_policy', [
+	'after_submission',
+	'after_grading',
+	'after_due_date',
+	'never_keys'
+]);
+export const foundationChangePolicyEnum = pgEnum('foundation_change_policy', [
+	'preserve_existing_passes',
+	'invalidate_on_version_bump',
+	'reevaluate_on_threshold_increase'
+]);
+export const classroomTransferPolicyEnum = pgEnum('classroom_transfer_policy', [
+	'portable_same_curriculum',
+	'reverify_target_classroom'
+]);
+
+export const sourceExtractionStateEnum = pgEnum('source_extraction_state', [
+	'uploaded',
+	'extracting',
+	'extracted',
+	'failed'
+]);
+export const sourceReviewStateEnum = pgEnum('source_review_state', [
+	'unreviewed',
+	'in_review',
+	'verified',
+	'rejected'
+]);
+export const sourceLocatorItemTypeEnum = pgEnum('source_locator_item_type', [
+	'definition',
+	'theorem',
+	'example',
+	'exercise',
+	'worked_solution',
+	'teacher_extension'
+]);
+export const sourceProvenanceOriginEnum = pgEnum('source_provenance_origin', [
+	'extracted',
+	'human_verified',
+	'teacher_authored'
+]);
+
+export const reasoningModelScopeEnum = pgEnum('reasoning_model_scope', ['global', 'classroom']);
+export const reasoningModelVersionStatusEnum = pgEnum('reasoning_model_version_status', [
+	'draft',
+	'published',
+	'archived'
+]);
+export const reasoningNodeKindEnum = pgEnum('reasoning_node_kind', [
+	'principle',
+	'method',
+	'condition',
+	'constraint',
+	'strategy'
+]);
+export const reasoningNodeReviewStateEnum = pgEnum('reasoning_node_review_state', [
+	'draft',
+	'proposed',
+	'approved',
+	'rejected',
+	'superseded'
+]);
+export const reasoningEdgeTypeEnum = pgEnum('reasoning_edge_type', [
+	'derived_from',
+	'requires',
+	'tested_by',
+	'applies_with',
+	'refines',
+	'contrasts_with'
+]);
+export const classificationCoverageEnum = pgEnum('classification_coverage', [
+	'represented',
+	'partly_represented',
+	'insufficient_information'
+]);
+export const classificationOriginEnum = pgEnum('classification_origin', [
+	'ai_generated',
+	'manually_verified',
+	'human_authored'
+]);
+export const proposalChangeTypeEnum = pgEnum('proposal_change_type', [
+	'no_change',
+	'add_node',
+	'revise_node',
+	'link_nodes',
+	'merge_nodes',
+	'retire_node',
+	'add_terminal_path'
+]);
+export const proposalStatusEnum = pgEnum('proposal_status', [
+	'pending',
+	'approved',
+	'rejected',
+	'revision_requested',
+	'no_change_needed',
+	'stale_conflict'
+]);
+export const recheckReasonEnum = pgEnum('recheck_reason', [
+	'direct_node_change',
+	'dependent_path_change',
+	'new_branch_candidate',
+	'model_regression'
+]);
+export const recheckStatusEnum = pgEnum('recheck_status', [
+	'pending',
+	'in_progress',
+	'completed',
+	'dismissed'
+]);
+
 // --- 1. Identity & Institutions ---
 
 export const users = pgTable(
@@ -636,6 +746,7 @@ export const assessments = pgTable('assessments', {
 	curriculumId: uuid('curriculum_id').references(() => curricula.id, { onDelete: 'set null' }),
 	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'cascade' }),
 	status: lifecycleStatusEnum('status').notNull().default('draft'),
+	version: integer('version').notNull().default(1),
 	timeLimitMinutes: integer('time_limit_minutes'),
 	passThresholdPct: numeric('pass_threshold_pct', { precision: 5, scale: 2 })
 		.default('70.00')
@@ -658,6 +769,7 @@ export const assessmentQuestions = pgTable('assessment_questions', {
 	difficulty: difficultyLevelEnum('difficulty').notNull().default('intermediate'),
 	points: numeric('points', { precision: 6, scale: 2 }).default('1.00').notNull(),
 	sortOrder: integer('sort_order').notNull().default(0),
+	version: integer('version').notNull().default(1),
 	status: lifecycleStatusEnum('status').notNull().default('draft'),
 	authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -976,4 +1088,363 @@ export const auditLogs = pgTable('audit_logs', {
 	userAgent: text('user_agent'),
 	correlationId: text('correlation_id').notNull(),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+// --- 8. Canonical Source Documents, Locators, Question Revisions & Chapter Assessment Configs ---
+
+export const sourceDocuments = pgTable(
+	'source_documents',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		sourceCode: text('source_code').notNull(),
+		revision: integer('revision').notNull().default(1),
+		documentImportId: uuid('document_import_id').references(() => documentImports.id, {
+			onDelete: 'set null'
+		}),
+		mediaAssetId: uuid('media_asset_id').references(() => mediaAssets.id, {
+			onDelete: 'set null'
+		}),
+		storageReference: text('storage_reference').notNull(),
+		sha256Checksum: text('sha256_checksum').notNull(),
+		originalFilename: text('original_filename').notNull(),
+		title: text('title').notNull(),
+		edition: text('edition'),
+		publisher: text('publisher'),
+		isbn: text('isbn'),
+		metadataVerified: boolean('metadata_verified').notNull().default(false),
+		pageCount: integer('page_count'),
+		extractionState: sourceExtractionStateEnum('extraction_state').notNull().default('uploaded'),
+		reviewState: sourceReviewStateEnum('review_state').notNull().default('unreviewed'),
+		institutionId: uuid('institution_id').references(() => institutions.id, {
+			onDelete: 'set null'
+		}),
+		classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'set null' }),
+		uploadedBy: uuid('uploaded_by')
+			.notNull()
+			.references(() => users.id, { onDelete: 'restrict' }),
+		reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+		reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(table) => [uniqueIndex('source_documents_code_rev_uq').on(table.sourceCode, table.revision)]
+);
+
+export const sourceLocators = pgTable('source_locators', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	sourceDocumentId: uuid('source_document_id')
+		.notNull()
+		.references(() => sourceDocuments.id, { onDelete: 'cascade' }),
+	sourceRevision: integer('source_revision').notNull().default(1),
+	pdfPageIndex: integer('pdf_page_index').notNull(),
+	printedPageLabel: text('printed_page_label'),
+	chapterLabel: text('chapter_label'),
+	sectionLabel: text('section_label'),
+	itemType: sourceLocatorItemTypeEnum('item_type').notNull().default('exercise'),
+	exerciseLabel: text('exercise_label'),
+	questionLabel: text('question_label'),
+	subquestionLabel: text('subquestion_label'),
+	extractedExcerpt: text('extracted_excerpt'),
+	correctedExcerpt: text('corrected_excerpt'),
+	provenanceOrigin: sourceProvenanceOriginEnum('provenance_origin').notNull().default('extracted'),
+	verifiedBy: uuid('verified_by').references(() => users.id, { onDelete: 'set null' }),
+	verifiedAt: timestamp('verified_at', { withTimezone: true }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const assessmentQuestionRevisions = pgTable('assessment_question_revisions', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	questionId: uuid('question_id')
+		.notNull()
+		.references(() => assessmentQuestions.id, { onDelete: 'cascade' }),
+	revisionNumber: integer('revision_number').notNull(),
+	questionType: questionTypeEnum('question_type').notNull(),
+	promptMarkdown: text('prompt_markdown').notNull(),
+	solutionMarkdown: text('solution_markdown'),
+	optionsSnapshotJson: jsonb('options_snapshot_json')
+		.$type<
+			Array<{
+				optionId: string;
+				label: string;
+				optionMarkdown: string;
+				isCorrect: boolean;
+				feedbackMarkdown: string | null;
+			}>
+		>()
+		.default([])
+		.notNull(),
+	sourceLocatorId: uuid('source_locator_id'),
+	changeRationale: text('change_rationale'),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const chapterAssessmentConfigs = pgTable('chapter_assessment_configs', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	chapterId: uuid('chapter_id')
+		.notNull()
+		.references(() => chapters.id, { onDelete: 'cascade' }),
+	curriculumId: uuid('curriculum_id').references(() => curricula.id, { onDelete: 'set null' }),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'cascade' }),
+	foundationAssessmentId: uuid('foundation_assessment_id')
+		.notNull()
+		.references(() => assessments.id, { onDelete: 'restrict' }),
+	foundationAssessmentVersion: integer('foundation_assessment_version').notNull().default(1),
+	mazeAssessmentId: uuid('maze_assessment_id')
+		.notNull()
+		.references(() => assessments.id, { onDelete: 'restrict' }),
+	mazeAssessmentVersion: integer('maze_assessment_version').notNull().default(1),
+	passThresholdPct: numeric('pass_threshold_pct', { precision: 5, scale: 2 }),
+	maxFoundationAttempts: integer('max_foundation_attempts'),
+	retryCooldownMinutes: integer('retry_cooldown_minutes').notNull().default(0),
+	availableFrom: timestamp('available_from', { withTimezone: true }),
+	availableUntil: timestamp('available_until', { withTimezone: true }),
+	feedbackReleasePolicy: feedbackReleasePolicyEnum('feedback_release_policy')
+		.notNull()
+		.default('after_submission'),
+	foundationChangePolicy: foundationChangePolicyEnum('foundation_change_policy')
+		.notNull()
+		.default('preserve_existing_passes'),
+	classroomTransferPolicy: classroomTransferPolicyEnum('classroom_transfer_policy')
+		.notNull()
+		.default('reverify_target_classroom'),
+	publicationStatus: lifecycleStatusEnum('publication_status').notNull().default('draft'),
+	version: integer('version').notNull().default(1),
+	publishedAt: timestamp('published_at', { withTimezone: true }),
+	publishedBy: uuid('published_by').references(() => users.id, { onDelete: 'set null' }),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+// --- 9. Canonical Reasoning Model & Mathematical Classification Workbench ---
+
+export interface CanonicalNodeChoice {
+	choiceId: string;
+	label: string;
+	requiredEvidence: string;
+	targetStableNodeId: string | null;
+	isTerminal: boolean;
+}
+
+export interface CanonicalNodeSourceRef {
+	sourceLocatorId: string;
+	evidenceRole: 'definition' | 'application_example' | 'teacher_extension';
+}
+
+export interface CanonicalExtractedCondition {
+	statement: string;
+	category: 'stated_fact' | 'assumption' | 'unresolved_ambiguity';
+	sourceLocatorId?: string | null;
+}
+
+export interface CanonicalAppliedNodeRef {
+	stableNodeId: string;
+	nodeRevisionId: string;
+	kind: 'principle' | 'method' | 'condition' | 'constraint' | 'strategy';
+	justification: string;
+	sourceLocatorId?: string | null;
+}
+
+export interface CanonicalDecisionPathStep {
+	recognitionPrompt: string;
+	chosenOption: string;
+	supportingCondition: string;
+	targetStableNodeId: string | null;
+	isTerminal: boolean;
+}
+
+export const reasoningModels = pgTable('reasoning_models', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	code: text('code').notNull(),
+	title: text('title').notNull(),
+	description: text('description').notNull().default(''),
+	scope: reasoningModelScopeEnum('scope').notNull().default('global'),
+	curriculumId: uuid('curriculum_id').references(() => curricula.id, { onDelete: 'set null' }),
+	subjectId: uuid('subject_id').references(() => subjects.id, { onDelete: 'set null' }),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'cascade' }),
+	currentPublishedVersionId: uuid('current_published_version_id'),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const reasoningModelVersions = pgTable('reasoning_model_versions', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	modelId: uuid('model_id')
+		.notNull()
+		.references(() => reasoningModels.id, { onDelete: 'cascade' }),
+	versionNumber: integer('version_number').notNull(),
+	parentVersionId: uuid('parent_version_id'),
+	status: reasoningModelVersionStatusEnum('status').notNull().default('draft'),
+	changeSummary: text('change_summary').notNull().default(''),
+	publishedBy: uuid('published_by').references(() => users.id, { onDelete: 'set null' }),
+	publishedAt: timestamp('published_at', { withTimezone: true }),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const reasoningNodeRevisions = pgTable('reasoning_node_revisions', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	stableNodeId: text('stable_node_id').notNull(),
+	modelVersionId: uuid('model_version_id')
+		.notNull()
+		.references(() => reasoningModelVersions.id, { onDelete: 'cascade' }),
+	revisionLabel: text('revision_label').notNull(),
+	title: text('title').notNull(),
+	kind: reasoningNodeKindEnum('kind').notNull(),
+	definition: text('definition').notNull(),
+	appliesWhenJson: jsonb('applies_when_json').$type<string[]>().default([]).notNull(),
+	doesNotApplyWhenJson: jsonb('does_not_apply_when_json').$type<string[]>().default([]).notNull(),
+	recognitionPrompt: text('recognition_prompt'),
+	choicesJson: jsonb('choices_json').$type<CanonicalNodeChoice[]>().default([]).notNull(),
+	allowsTerminalClassification: boolean('allows_terminal_classification').notNull().default(false),
+	sourceRefsJson: jsonb('source_refs_json').$type<CanonicalNodeSourceRef[]>().default([]).notNull(),
+	reviewState: reasoningNodeReviewStateEnum('review_state').notNull().default('draft'),
+	changeReason: text('change_reason').notNull().default(''),
+	reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+	reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const reasoningNodeRelationships = pgTable('reasoning_node_relationships', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	modelVersionId: uuid('model_version_id')
+		.notNull()
+		.references(() => reasoningModelVersions.id, { onDelete: 'cascade' }),
+	sourceStableNodeId: text('source_stable_node_id').notNull(),
+	targetStableNodeId: text('target_stable_node_id').notNull(),
+	relationshipType: reasoningEdgeTypeEnum('relationship_type').notNull(),
+	notes: text('notes'),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const questionClassificationReports = pgTable('question_classification_reports', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	questionId: uuid('question_id')
+		.notNull()
+		.references(() => assessmentQuestions.id, { onDelete: 'restrict' }),
+	questionRevisionId: uuid('question_revision_id')
+		.notNull()
+		.references(() => assessmentQuestionRevisions.id, { onDelete: 'restrict' }),
+	modelId: uuid('model_id')
+		.notNull()
+		.references(() => reasoningModels.id, { onDelete: 'restrict' }),
+	modelVersionId: uuid('model_version_id')
+		.notNull()
+		.references(() => reasoningModelVersions.id, { onDelete: 'restrict' }),
+	sourceLocatorId: uuid('source_locator_id').references(() => sourceLocators.id, {
+		onDelete: 'set null'
+	}),
+	origin: classificationOriginEnum('origin').notNull().default('ai_generated'),
+	aiProvider: aiProviderEnum('ai_provider'),
+	aiModelId: text('ai_model_id'),
+	aiUsageLogId: uuid('ai_usage_log_id').references(() => aiUsageLogs.id, { onDelete: 'set null' }),
+	extractedConditionsJson: jsonb('extracted_conditions_json')
+		.$type<CanonicalExtractedCondition[]>()
+		.default([])
+		.notNull(),
+	appliedNodesJson: jsonb('applied_nodes_json')
+		.$type<CanonicalAppliedNodeRef[]>()
+		.default([])
+		.notNull(),
+	decisionPathJson: jsonb('decision_path_json')
+		.$type<CanonicalDecisionPathStep[]>()
+		.default([])
+		.notNull(),
+	workedCheckMarkdown: text('worked_check_markdown'),
+	coverageStatus: classificationCoverageEnum('coverage_status').notNull(),
+	coverageExplanation: text('coverage_explanation').notNull(),
+	identifiedGapsJson: jsonb('identified_gaps_json').$type<string[]>().default([]).notNull(),
+	isOutdated: boolean('is_outdated').notNull().default(false),
+	outdatedReason: text('outdated_reason'),
+	outdatedSinceVersionId: uuid('outdated_since_version_id').references(
+		() => reasoningModelVersions.id,
+		{ onDelete: 'set null' }
+	),
+	reviewState: reasoningNodeReviewStateEnum('review_state').notNull().default('draft'),
+	reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+	reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+	reviewerComment: text('reviewer_comment'),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const classificationNodeLinks = pgTable(
+	'classification_node_links',
+	{
+		reportId: uuid('report_id')
+			.notNull()
+			.references(() => questionClassificationReports.id, { onDelete: 'cascade' }),
+		nodeRevisionId: uuid('node_revision_id')
+			.notNull()
+			.references(() => reasoningNodeRevisions.id, { onDelete: 'restrict' }),
+		stableNodeId: text('stable_node_id').notNull(),
+		sourceLocatorId: uuid('source_locator_id').references(() => sourceLocators.id, {
+			onDelete: 'set null'
+		}),
+		justification: text('justification').notNull().default('')
+	},
+	(table) => [primaryKey({ columns: [table.reportId, table.nodeRevisionId] })]
+);
+
+export const reasoningModelProposals = pgTable('reasoning_model_proposals', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	modelId: uuid('model_id')
+		.notNull()
+		.references(() => reasoningModels.id, { onDelete: 'cascade' }),
+	baseModelVersionId: uuid('base_model_version_id')
+		.notNull()
+		.references(() => reasoningModelVersions.id, { onDelete: 'restrict' }),
+	sourceReportId: uuid('source_report_id').references(() => questionClassificationReports.id, {
+		onDelete: 'set null'
+	}),
+	scope: reasoningModelScopeEnum('scope').notNull().default('global'),
+	classroomId: uuid('classroom_id').references(() => classrooms.id, { onDelete: 'cascade' }),
+	changeType: proposalChangeTypeEnum('change_type').notNull(),
+	proposedChangesJson: jsonb('proposed_changes_json').$type<Record<string, unknown>>().notNull(),
+	mathematicalRationale: text('mathematical_rationale').notNull(),
+	supportingSourceLocatorId: uuid('supporting_source_locator_id').references(
+		() => sourceLocators.id,
+		{ onDelete: 'set null' }
+	),
+	impactSummaryJson: jsonb('impact_summary_json')
+		.$type<Record<string, unknown>>()
+		.default({})
+		.notNull(),
+	status: proposalStatusEnum('status').notNull().default('pending'),
+	proposedBy: uuid('proposed_by').references(() => users.id, { onDelete: 'set null' }),
+	reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+	reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+	reviewerComment: text('reviewer_comment'),
+	publishedVersionId: uuid('published_version_id').references(() => reasoningModelVersions.id, {
+		onDelete: 'set null'
+	}),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
+export const classificationRecheckQueue = pgTable('classification_recheck_queue', {
+	id: uuid('id').defaultRandom().primaryKey(),
+	reportId: uuid('report_id')
+		.notNull()
+		.references(() => questionClassificationReports.id, { onDelete: 'cascade' }),
+	questionId: uuid('question_id')
+		.notNull()
+		.references(() => assessmentQuestions.id, { onDelete: 'cascade' }),
+	previousModelVersionId: uuid('previous_model_version_id')
+		.notNull()
+		.references(() => reasoningModelVersions.id, { onDelete: 'restrict' }),
+	newModelVersionId: uuid('new_model_version_id')
+		.notNull()
+		.references(() => reasoningModelVersions.id, { onDelete: 'restrict' }),
+	proposalId: uuid('proposal_id').references(() => reasoningModelProposals.id, {
+		onDelete: 'set null'
+	}),
+	recheckReason: recheckReasonEnum('recheck_reason').notNull(),
+	status: recheckStatusEnum('status').notNull().default('pending'),
+	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+	resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+	resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' })
 });

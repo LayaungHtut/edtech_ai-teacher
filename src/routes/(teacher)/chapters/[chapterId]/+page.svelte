@@ -8,19 +8,13 @@
 
 	let { data, form }: PageProps & { form: ActionData } = $props();
 
-	type TabKey =
-		| 'sources'
-		| 'learning'
-		| 'model'
-		| 'classify'
-		| 'proposals'
-		| 'stages';
+	type TabKey = 'sources' | 'learning' | 'model' | 'classify' | 'proposals' | 'stages';
 
 	let activeTab = $state<TabKey>('classify');
-	let expandedNodeId = $state<string | null>('COUNT-PRINCIPLE-MULTIPLICATION');
+	let expandedNodeId = $state<string | null>(data.workbench.model?.nodes[0]?.id ?? null);
 
 	// AI classification state
-	let selectedQuestionId = $state(data.workbench.questions[0]?.id ?? '');
+	let selectedQuestionId = $state(data.workbench.questions[0]?.questionId ?? '');
 	let aiProvider = $state<'openrouter' | 'groq'>('openrouter');
 	let classifying = $state(false);
 	let classifyError = $state('');
@@ -41,6 +35,9 @@
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
+					chapterId: data.chapter.id,
+					curriculumId: data.chapter.curriculumId,
+					subjectId: data.chapter.subjectId,
 					questionId: selectedQuestionId,
 					provider: aiProvider
 				})
@@ -73,8 +70,14 @@
 				<h1 class="text-2xl font-semibold text-slate-900">{data.chapter.title}</h1>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<Badge variant="indigo">Model v{data.workbench.currentModel.version}</Badge>
-				<Badge variant="warning">Pending Admin Reasoning Persistence Contract</Badge>
+				{#if data.workbench.model}
+					<Badge variant="indigo">
+						{data.workbench.model.code} · v{data.workbench.model.versionNumber}
+					</Badge>
+					<Badge variant="success">Synced with Neon PostgreSQL</Badge>
+				{:else}
+					<Badge variant="neutral">No Published Model Yet</Badge>
+				{/if}
 			</div>
 		</div>
 	</div>
@@ -96,7 +99,7 @@
 			{ key: 'sources', label: '1. Source Materials' },
 			{ key: 'learning', label: '2. Learning Content (5 Stages)' },
 			{ key: 'model', label: '3. Reasoning Model Explorer' },
-			{ key: 'classify', label: '4. Classify & Reports' },
+			{ key: 'classify', label: `4. Classify & Reports (${data.workbench.reports.length})` },
 			{ key: 'proposals', label: `5. Proposals & Rechecks (${data.workbench.proposals.length})` },
 			{ key: 'stages', label: '6. Foundation, Maze & Publication' }
 		] as tab (tab.key)}
@@ -154,7 +157,7 @@
 					<textarea
 						name="excerpt"
 						rows="3"
-						placeholder="Optional reviewed question excerpt (leave blank to flag for manual extraction review)…"
+						placeholder="Optional reviewed question excerpt…"
 						class="block w-full rounded-lg border-slate-300 text-xs"
 					></textarea>
 					<div class="flex justify-end">
@@ -166,28 +169,42 @@
 			</Card>
 
 			<Card
-				title="Verified First-Milestone Question Inventory"
-				subtitle="Only Exercise 5.1 Q1 is verified for Milestone 1; full chapter extraction is not claimed."
+				title="Verified Source Question Inventory ({data.workbench.questions.length})"
+				subtitle="Loaded directly from canonical assessment_question_revisions + source_locators."
 			>
-				{#each data.workbench.questions as q (q.id)}
-					<div class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<span class="font-mono font-semibold text-[#4F46E5]">{q.id} ({q.revision})</span>
-							<Badge variant="success">Verified Source</Badge>
-						</div>
-						<p class="mt-2 font-medium text-slate-900">{q.promptText}</p>
-						<p class="mt-2 text-slate-600">
-							<span class="font-semibold">Worked Solution:</span> {q.workedSolutionText}
-						</p>
-						<p class="mt-2 font-mono text-[11px] text-slate-500">
-							Source: {q.sourceLocator.sourceDocumentId} · PDF p.{q.sourceLocator.pdfPage} / Printed p.{q.sourceLocator.printedPage} · {q.sourceLocator.sectionRef}
-						</p>
+				{#if data.workbench.questions.length === 0}
+					<EmptyState
+						title="No verified textbook questions linked yet"
+						description="Reviewed question revisions with source locators will appear here for zero-retyping classification."
+					/>
+				{:else}
+					<div class="space-y-3">
+						{#each data.workbench.questions as q (q.questionRevisionId)}
+							<div class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<span class="font-mono font-semibold text-[#4F46E5]">
+										{q.label} (rev-{q.revisionNumber})
+									</span>
+									<Badge variant="success">Verified</Badge>
+								</div>
+								<p class="mt-2 font-medium text-slate-900">{q.promptText}</p>
+								{#if q.workedSolutionText}
+									<p class="mt-2 text-slate-600">
+										<span class="font-semibold">Worked Solution:</span> {q.workedSolutionText}
+									</p>
+								{/if}
+								<p class="mt-2 font-mono text-[11px] text-slate-500">
+									Source: {q.sourceCode} ({q.sourceRevision}) · PDF p.{q.pdfPage}
+									{#if q.printedPage} / Printed p.{q.printedPage}{/if} · {q.sectionRef}
+								</p>
+							</div>
+						{/each}
 					</div>
-				{/each}
+				{/if}
 			</Card>
 		</div>
 
-		<Card title="Canonical Document Imports ({data.imports.length})" subtitle="Persisted in Admin's canonical document_imports table.">
+		<Card title="Canonical Document Imports ({data.imports.length})">
 			{#if data.imports.length === 0}
 				<EmptyState title="No uploaded PDFs yet" description="Upload a textbook PDF above to record its SHA-256 identity and review items." />
 			{:else}
@@ -210,7 +227,7 @@
 	{#if activeTab === 'learning'}
 		<Card
 			title="Author Chapter Learning Content (5 Student-Facing Stages)"
-			subtitle="A raw PDF upload is not automatically a chapter lesson. Author structured stages with explicit conditions & limitations."
+			subtitle="Author structured stages with explicit applicability conditions and limitations."
 		>
 			<form method="POST" action="?/saveLearningMaterial" {@attach enhance()} class="grid gap-3 sm:grid-cols-2">
 				<select name="conceptId" required class="rounded-lg border-slate-300 text-xs">
@@ -240,7 +257,7 @@
 				</select>
 				<input name="sourceRef" placeholder="Source citation (e.g., Printed p.140 / PDF p.1)" class="rounded-lg border-slate-300 text-xs" />
 				<textarea name="bodyMarkdown" required rows="3" placeholder="Lesson explanation / steps / worked example…" class="rounded-lg border-slate-300 text-xs sm:col-span-2"></textarea>
-				<textarea name="conditionsNote" rows="2" placeholder="Applicability conditions & limitations (explain when this method does NOT apply)…" class="rounded-lg border-slate-300 text-xs sm:col-span-2"></textarea>
+				<textarea name="conditionsNote" rows="2" placeholder="Applicability conditions & limitations…" class="rounded-lg border-slate-300 text-xs sm:col-span-2"></textarea>
 				<div class="flex justify-end sm:col-span-2">
 					<button type="submit" class="rounded-lg bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700">
 						Save Stage Content
@@ -273,92 +290,101 @@
 
 	<!-- TAB 3: REASONING MODEL EXPLORER -->
 	{#if activeTab === 'model'}
-		<Card
-			title="Reasoning Model Explorer — v{data.workbench.currentModel.version}"
-			subtitle="Shallow expandable decision view over a reusable network. Principles, Methods, Conditions, Constraints, and Strategies are semantic types—not mandatory sequential layers."
-		>
-			<div class="space-y-3">
-				{#each data.workbench.currentModel.nodes as node (node.id)}
-					<div class="rounded-xl border border-slate-200 bg-white">
-						<button
-							type="button"
-							onclick={() => (expandedNodeId = expandedNodeId === node.id ? null : node.id)}
-							class="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-slate-50"
-						>
-							<div class="flex flex-wrap items-center gap-2">
-								<Badge variant={kindColors[node.kind] ?? 'neutral'}>{node.kind}</Badge>
-								<span class="text-sm font-semibold text-slate-900">{node.title}</span>
-								<span class="font-mono text-[11px] text-slate-500">{node.id} · {node.revision}</span>
-							</div>
-							<div class="flex items-center gap-2">
-								<Badge variant={node.reviewState === 'approved' ? 'success' : 'warning'}>
-									{node.reviewState}
-								</Badge>
-								<span class="text-xs text-slate-400">{expandedNodeId === node.id ? '▲' : '▼'}</span>
-							</div>
-						</button>
+		{#if !data.workbench.model}
+			<EmptyState
+				title="No published reasoning model found"
+				description="Publish a canonical reasoning model version in Admin to explore nodes and classify questions here."
+			/>
+		{:else}
+			<Card
+				title="{data.workbench.model.title} — v{data.workbench.model.versionNumber}"
+				subtitle="Shallow expandable decision view over a reusable network. Semantic kinds (principle, method, condition, constraint, strategy) are not sequential layers."
+			>
+				<div class="space-y-3">
+					{#each data.workbench.model.nodes as node (node.nodeRevisionId)}
+						<div class="rounded-xl border border-slate-200 bg-white">
+							<button
+								type="button"
+								onclick={() => (expandedNodeId = expandedNodeId === node.id ? null : node.id)}
+								class="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-slate-50"
+							>
+								<div class="flex flex-wrap items-center gap-2">
+									<Badge variant={kindColors[node.kind] ?? 'neutral'}>{node.kind}</Badge>
+									<span class="text-sm font-semibold text-slate-900">{node.title}</span>
+									<span class="font-mono text-[11px] text-slate-500">{node.id} · {node.revision}</span>
+								</div>
+								<div class="flex items-center gap-2">
+									<Badge variant={node.reviewState === 'approved' ? 'success' : 'warning'}>
+										{node.reviewState}
+									</Badge>
+									<span class="text-xs text-slate-400">{expandedNodeId === node.id ? '▲' : '▼'}</span>
+								</div>
+							</button>
 
-						{#if expandedNodeId === node.id}
-							<div class="space-y-3 border-t border-slate-100 bg-slate-50/70 px-4 py-4 text-xs">
-								<p class="text-slate-800"><span class="font-semibold">Definition:</span> {node.definition}</p>
-								<div class="grid gap-3 sm:grid-cols-2">
-									<div>
-										<p class="font-semibold text-[#16A34A]">Applies When:</p>
-										<ul class="mt-1 list-disc space-y-1 pl-4 text-slate-700">
-											{#each node.appliesWhen as cond (cond)}
-												<li>{cond}</li>
-											{/each}
-										</ul>
+							{#if expandedNodeId === node.id}
+								<div class="space-y-3 border-t border-slate-100 bg-slate-50/70 px-4 py-4 text-xs">
+									<p class="text-slate-800"><span class="font-semibold">Definition:</span> {node.definition}</p>
+									<div class="grid gap-3 sm:grid-cols-2">
+										<div>
+											<p class="font-semibold text-[#16A34A]">Applies When:</p>
+											<ul class="mt-1 list-disc space-y-1 pl-4 text-slate-700">
+												{#each node.appliesWhen as cond (cond)}
+													<li>{cond}</li>
+												{/each}
+											</ul>
+										</div>
+										<div>
+											<p class="font-semibold text-[#DC2626]">Counterconditions / Traps:</p>
+											<ul class="mt-1 list-disc space-y-1 pl-4 text-slate-700">
+												{#each node.doesNotApplyWhen as trap (trap)}
+													<li>{trap}</li>
+												{/each}
+											</ul>
+										</div>
 									</div>
-									<div>
-										<p class="font-semibold text-[#DC2626]">Counterconditions / Traps:</p>
-										<ul class="mt-1 list-disc space-y-1 pl-4 text-slate-700">
-											{#each node.doesNotApplyWhen as trap (trap)}
-												<li>{trap}</li>
-											{/each}
-										</ul>
+
+									{#if node.recognitionPrompt}
+										<div class="rounded-lg border border-indigo-100 bg-white p-3">
+											<p class="font-semibold text-[#4F46E5]">Recognition Prompt: {node.recognitionPrompt}</p>
+											<ul class="mt-2 space-y-1.5">
+												{#each node.choices as choice (choice.choiceId)}
+													<li class="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5">
+														<span>{choice.label}</span>
+														<span class="font-mono text-[11px] text-slate-500">
+															{choice.isTerminal ? 'Terminal Outcome' : `→ ${choice.targetNodeId}`}
+														</span>
+													</li>
+												{/each}
+											</ul>
+										</div>
+									{/if}
+
+									<div class="flex flex-wrap gap-4 text-[11px] text-slate-500">
+										<span>
+											<strong class="text-slate-700">Sources:</strong>
+											{node.sourceRefs.map((s) => `${s.label} [${s.evidenceRole}]`).join('; ') || 'None linked'}
+										</span>
+										<span>
+											<strong class="text-slate-700">Derived Problem Refs:</strong>
+											{(data.workbench.derivedProblemRefs[node.id] ?? [])
+												.map((p) => p.questionLabel)
+												.join(', ') || 'None yet'}
+										</span>
 									</div>
 								</div>
-
-								{#if node.recognitionPrompt}
-									<div class="rounded-lg border border-indigo-100 bg-white p-3">
-										<p class="font-semibold text-[#4F46E5]">Recognition Prompt: {node.recognitionPrompt}</p>
-										<ul class="mt-2 space-y-1.5">
-											{#each node.choices as choice (choice.choiceId)}
-												<li class="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5">
-													<span>{choice.label}</span>
-													<span class="font-mono text-[11px] text-slate-500">
-														{choice.isTerminal ? 'Terminal Outcome' : `→ ${choice.targetNodeId}`}
-													</span>
-												</li>
-											{/each}
-										</ul>
-									</div>
-								{/if}
-
-								<div class="flex flex-wrap gap-4 text-[11px] text-slate-500">
-									<span>
-										<strong class="text-slate-700">Sources:</strong>
-										{node.sourceRefs.map((s) => `${s.sectionRef} (p.${s.printedPage ?? '?'}/PDF p.${s.pdfPage})`).join('; ')}
-									</span>
-									<span>
-										<strong class="text-slate-700">Derived Problem Refs:</strong>
-										{(data.workbench.derivedProblemRefs[node.id] ?? []).map((p) => p.questionId).join(', ') || 'None yet'}
-									</span>
-								</div>
-							</div>
-						{/if}
-					</div>
-				{/each}
-			</div>
-		</Card>
+							{/if}
+						</div>
+					{/each}
+				</div>
+			</Card>
+		{/if}
 	{/if}
 
 	<!-- TAB 4: CLASSIFY & STANDARDIZED REPORTS -->
 	{#if activeTab === 'classify'}
 		<Card
 			title="Run Mathematical Classification"
-			subtitle="Select a human-verified textbook question (zero retyping) and classify against the current authorized model."
+			subtitle="Select a verified textbook question and run AI classification against the active published Neon model."
 		>
 			{#if classifyError}
 				<div class="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-[#DC2626]" role="alert">
@@ -366,45 +392,54 @@
 				</div>
 			{/if}
 
-			<div class="grid gap-3 sm:grid-cols-3">
-				<select bind:value={selectedQuestionId} class="rounded-lg border-slate-300 text-xs sm:col-span-2">
-					{#each data.workbench.questions as q (q.id)}
-						<option value={q.id}>{q.id} — {q.sectionRef} (Printed p.{q.sourceLocator.printedPage})</option>
-					{/each}
-				</select>
-				<select bind:value={aiProvider} class="rounded-lg border-slate-300 text-xs">
-					<option value="openrouter">OpenRouter (Server-Only)</option>
-					<option value="groq">Groq (Server-Only)</option>
-				</select>
-			</div>
-
-			{#each data.workbench.questions.filter((q) => q.id === selectedQuestionId) as activeQ (activeQ.id)}
-				<div class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-					<p class="font-medium text-slate-900">{activeQ.promptText}</p>
-					<p class="mt-1 font-mono text-[11px] text-slate-500">
-						Expected Answer: {activeQ.expectedNumericAnswer} · Source: {activeQ.sourceLocator.sectionRef} (PDF p.{activeQ.sourceLocator.pdfPage} / Printed p.{activeQ.sourceLocator.printedPage})
-					</p>
+			{#if !data.workbench.model || data.workbench.questions.length === 0}
+				<EmptyState
+					title="Model or verified question needed"
+					description="Ensure a published reasoning model and at least one verified question revision exist in Neon PostgreSQL."
+				/>
+			{:else}
+				<div class="grid gap-3 sm:grid-cols-3">
+					<select bind:value={selectedQuestionId} class="rounded-lg border-slate-300 text-xs sm:col-span-2">
+						{#each data.workbench.questions as q (q.questionRevisionId)}
+							<option value={q.questionId}>
+								{q.label} (rev-{q.revisionNumber}) — PDF p.{q.pdfPage}{q.printedPage ? ` / Printed p.${q.printedPage}` : ''}
+							</option>
+						{/each}
+					</select>
+					<select bind:value={aiProvider} class="rounded-lg border-slate-300 text-xs">
+						<option value="openrouter">OpenRouter (Server-Only)</option>
+						<option value="groq">Groq (Server-Only)</option>
+					</select>
 				</div>
-			{/each}
 
-			<div class="mt-4 flex justify-end">
-				<button
-					type="button"
-					disabled={classifying || !selectedQuestionId}
-					onclick={runClassification}
-					class="rounded-lg bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-				>
-					{classifying ? 'Classifying against Model…' : 'Classify Selected Question'}
-				</button>
-			</div>
+				{#each data.workbench.questions.filter((q) => q.questionId === selectedQuestionId) as activeQ (activeQ.questionRevisionId)}
+					<div class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+						<p class="font-medium text-slate-900">{activeQ.promptText}</p>
+						<p class="mt-1 font-mono text-[11px] text-slate-500">
+							Source: {activeQ.sourceCode} · {activeQ.sectionRef} (PDF p.{activeQ.pdfPage}{activeQ.printedPage ? ` / Printed p.${activeQ.printedPage}` : ''})
+						</p>
+					</div>
+				{/each}
+
+				<div class="mt-4 flex justify-end">
+					<button
+						type="button"
+						disabled={classifying || !selectedQuestionId}
+						onclick={runClassification}
+						class="rounded-lg bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+					>
+						{classifying ? 'Classifying & Persisting…' : 'Classify Selected Question'}
+					</button>
+				</div>
+			{/if}
 		</Card>
 
-		<!-- Standardized Reports History -->
+		<!-- Durable Standardized Reports History -->
 		<div class="space-y-4">
 			{#if data.workbench.reports.length === 0}
 				<EmptyState
-					title="No classification reports generated yet"
-					description="Click 'Classify Selected Question' above to run a real server-side AI classification on Exercise 5.1 Question 1."
+					title="No classification reports stored yet"
+					description="Run a classification above to persist an immutable report in question_classification_reports."
 				/>
 			{:else}
 				{#each data.workbench.reports as report (report.id)}
@@ -412,31 +447,25 @@
 						<div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
 							<div>
 								<p class="font-mono text-xs font-semibold text-slate-900">
-									{report.questionId} ({report.questionRevision}) · Model v{report.modelVersion}
+									{report.questionLabel} (rev-{report.questionRevisionNumber}) · Model v{report.modelVersionNumber}
 								</p>
 								<p class="text-[11px] text-slate-500">
-									Origin: {report.provenance.origin} ({report.provenance.provider} / {report.provenance.modelId}) ·
-									Source: {report.sourceLocator.sectionRef} (PDF p.{report.sourceLocator.pdfPage} / Printed p.{report.sourceLocator.printedPage})
+									Origin: {report.origin} ({report.aiProvider ?? 'manual'} / {report.aiModelId ?? 'human'}) ·
+									Source: {report.sourceRefLabel}
 								</p>
 							</div>
 							<div class="flex flex-wrap gap-1.5">
 								<Badge variant={report.coverageStatus === 'represented' ? 'success' : 'warning'}>
 									{report.coverageStatus.replaceAll('_', ' ')}
 								</Badge>
-								<Badge variant={report.humanReview.state === 'approved' ? 'success' : 'indigo'}>
-									Human: {report.humanReview.state.replaceAll('_', ' ')}
+								<Badge variant={report.reviewState === 'approved' ? 'success' : 'indigo'}>
+									Review: {report.reviewState}
 								</Badge>
-								{#if report.isOutOfDate}
-									<Badge variant="error">Out of Date — Recheck Required</Badge>
+								{#if report.isOutdated}
+									<Badge variant="error">Outdated — Recheck Required</Badge>
 								{/if}
 							</div>
 						</div>
-
-						{#if report.unknownNodeIds.length > 0}
-							<div class="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-[#DC2626]">
-								<strong>Flagged Unknown Node IDs:</strong> {report.unknownNodeIds.join(', ')} (Never auto-approved.)
-							</div>
-						{/if}
 
 						<div class="mt-3 grid gap-4 text-xs lg:grid-cols-2">
 							<div>
@@ -444,7 +473,7 @@
 								<ul class="mt-1.5 space-y-1">
 									{#each report.extractedConditions as cond (cond.statement)}
 										<li class="rounded bg-slate-50 p-2">
-											<span class="font-mono text-[10px] uppercase text-[#4F46E5]">[{cond.kind}]</span>
+											<span class="font-mono text-[10px] uppercase text-[#4F46E5]">[{cond.category}]</span>
 											{cond.statement}
 										</li>
 									{/each}
@@ -452,12 +481,12 @@
 							</div>
 
 							<div>
-								<h3 class="font-semibold text-slate-900">Applied Nodes (Grouped by Kind)</h3>
+								<h3 class="font-semibold text-slate-900">Applied Nodes</h3>
 								<ul class="mt-1.5 space-y-1">
-									{#each report.appliedNodes as node (node.nodeId)}
+									{#each report.appliedNodes as node (node.nodeRevisionId)}
 										<li class="rounded bg-slate-50 p-2">
 											<Badge variant={kindColors[node.kind] ?? 'neutral'}>{node.kind}</Badge>
-											<span class="ml-1 font-mono font-semibold text-slate-900">{node.nodeId}</span>
+											<span class="ml-1 font-mono font-semibold text-slate-900">{node.stableNodeId}</span>
 											<p class="mt-1 text-slate-600">{node.justification}</p>
 										</li>
 									{/each}
@@ -466,24 +495,33 @@
 						</div>
 
 						<div class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-							<p><strong>Decision Path:</strong> {report.decisionPath.map((s) => `${s.step}. ${s.chosenOption}`).join(' → ')}</p>
-							<p class="mt-1"><strong>Coverage:</strong> {report.coverageExplanation}</p>
-							<p class="mt-1">
-								<strong>Proposed Changes ({report.proposalAction}):</strong> {report.proposedChangesSummary}
+							<p>
+								<strong>Decision Path:</strong>
+								{report.decisionPath.map((s, idx) => `${idx + 1}. ${s.chosenOption}`).join(' → ')}
 							</p>
+							<p class="mt-1"><strong>Coverage:</strong> {report.coverageExplanation}</p>
+							{#if report.identifiedGaps.length > 0}
+								<p class="mt-1 text-amber-800">
+									<strong>Identified Gaps / Flags:</strong> {report.identifiedGaps.join('; ')}
+								</p>
+							{/if}
 						</div>
 
 						<form method="POST" action="?/verifyReport" {@attach enhance()} class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
 							<input type="hidden" name="reportId" value={report.id} />
-							<select name="decision" class="rounded-lg border-slate-300 text-xs">
-								<option value="verified">Mark Manually Verified</option>
-								<option value="approved">Approve Report</option>
-								<option value="revision_requested">Request Revision</option>
+							<select name="decision" value={report.reviewState} class="rounded-lg border-slate-300 text-xs">
+								<option value="approved">Approve / Verify Report</option>
+								<option value="proposed">Mark Proposed</option>
 								<option value="rejected">Reject Report</option>
 							</select>
-							<input name="comment" placeholder="Reviewer comment…" class="flex-1 rounded-lg border-slate-300 text-xs" />
+							<input
+								name="comment"
+								value={report.reviewerComment ?? ''}
+								placeholder="Reviewer comment…"
+								class="flex-1 rounded-lg border-slate-300 text-xs"
+							/>
 							<button type="submit" class="rounded-lg bg-[#16A34A] px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700">
-								Record Human Review
+								Save Review Decision
 							</button>
 						</form>
 					</Card>
@@ -494,30 +532,77 @@
 
 	<!-- TAB 5: PROPOSALS & RECHECK QUEUE -->
 	{#if activeTab === 'proposals'}
+		{#if data.workbench.model}
+			<Card
+				title="Submit Model Change Proposal"
+				subtitle="Global proposals are queued for Admin approval; classroom-scoped proposals can be reviewed within your authorized classroom."
+			>
+				<form method="POST" action="?/createProposal" {@attach enhance()} class="grid gap-3 sm:grid-cols-2">
+					<input type="hidden" name="modelId" value={data.workbench.model.id} />
+					<input type="hidden" name="baseModelVersionId" value={data.workbench.model.versionId} />
+					<select name="targetNodeId" required class="rounded-lg border-slate-300 text-xs">
+						<option value="">Select target node…</option>
+						{#each data.workbench.model.nodes as node (node.nodeRevisionId)}
+							<option value={node.id}>{node.id} — {node.title}</option>
+						{/each}
+					</select>
+					<div class="grid grid-cols-2 gap-2">
+						<select name="changeType" class="rounded-lg border-slate-300 text-xs">
+							<option value="revise_node">Revise Node</option>
+							<option value="add_node">Add Node</option>
+							<option value="add_terminal_path">Add Terminal Path</option>
+							<option value="link_nodes">Link Nodes</option>
+							<option value="retire_node">Retire Node</option>
+						</select>
+						<select name="scope" class="rounded-lg border-slate-300 text-xs">
+							<option value="global">Global (Admin Approval)</option>
+							<option value="classroom">Classroom Scope</option>
+						</select>
+					</div>
+					<input name="title" placeholder="Optional updated node title" class="rounded-lg border-slate-300 text-xs" />
+					<select name="classroomId" class="rounded-lg border-slate-300 text-xs">
+						<option value="">Classroom (if classroom-scoped)…</option>
+						{#each data.teacherClassrooms as room (room.id)}
+							<option value={room.id}>{room.name}</option>
+						{/each}
+					</select>
+					<textarea name="rationale" required rows="2" placeholder="Evidence-backed mathematical rationale…" class="rounded-lg border-slate-300 text-xs sm:col-span-2"></textarea>
+					<div class="flex justify-end sm:col-span-2">
+						<button type="submit" class="rounded-lg bg-[#4F46E5] px-4 py-2 text-xs font-medium text-white hover:bg-indigo-700">
+							Submit Proposal
+						</button>
+					</div>
+				</form>
+			</Card>
+		{/if}
+
 		<div class="space-y-4">
 			{#each data.workbench.proposals as prop (prop.id)}
 				<Card>
 					<div class="flex flex-wrap items-start justify-between gap-2">
 						<div>
-							<p class="text-sm font-semibold text-slate-900">{prop.title}</p>
-							<p class="font-mono text-[11px] text-slate-500">
-								{prop.action.toUpperCase()} {prop.targetNodeId} · Base Model v{prop.baseModelVersion} · Scope: {prop.targetScope}
+							<p class="font-mono text-xs font-semibold text-slate-900">
+								{prop.changeType.toUpperCase()} · {String(prop.proposedChangesJson.targetStableNodeId ?? 'Model')} · Base v{prop.baseVersionNumber}
 							</p>
+							<p class="text-[11px] text-slate-500">Scope: {prop.scope}</p>
 						</div>
-						<Badge variant={prop.status === 'approved' ? 'success' : prop.status === 'rejected' ? 'error' : 'warning'}>
+						<Badge variant={prop.status === 'approved' ? 'success' : prop.status === 'rejected' || prop.status === 'stale_conflict' ? 'error' : 'warning'}>
 							{prop.status.replaceAll('_', ' ')}
 						</Badge>
 					</div>
-					<p class="mt-2 text-xs text-slate-700"><strong>Diff:</strong> {prop.diffSummary}</p>
-					<p class="mt-1 text-xs text-slate-600"><strong>Rationale:</strong> {prop.rationale}</p>
+					<p class="mt-2 text-xs text-slate-700">{prop.mathematicalRationale}</p>
 
-					{#if prop.status === 'pending_review' || prop.status === 'revision_requested'}
+					{#if prop.status === 'pending' || prop.status === 'revision_requested'}
 						<form method="POST" action="?/reviewProposalAction" {@attach enhance()} class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
 							<input type="hidden" name="proposalId" value={prop.id} />
 							<input name="comment" placeholder="Reviewer comment…" class="flex-1 rounded-lg border-slate-300 text-xs" />
-							<button type="submit" name="decision" value="approve" class="rounded-lg bg-[#16A34A] px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700">
-								Approve &amp; Publish Version
-							</button>
+							{#if prop.scope === 'classroom'}
+								<button type="submit" name="decision" value="approve" class="rounded-lg bg-[#16A34A] px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700">
+									Approve &amp; Publish Version
+								</button>
+							{:else}
+								<Badge variant="indigo">Awaiting Admin Approval</Badge>
+							{/if}
 							<button type="submit" name="decision" value="request_revision" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800">
 								Request Revision
 							</button>
@@ -529,15 +614,15 @@
 				</Card>
 			{/each}
 
-			<Card title="Recheck Queue ({data.workbench.recheckQueue.length})" subtitle="Questions impacted by direct node edits, dependent decision paths, or newly covered branches.">
+			<Card title="Classification Recheck Queue ({data.workbench.recheckQueue.length})" subtitle="Persisted in classification_recheck_queue when approved model versions change.">
 				{#if data.workbench.recheckQueue.length === 0}
-					<EmptyState title="Recheck queue is clear" description="When an approved model change impacts existing classifications, affected questions appear here." />
+					<EmptyState title="Recheck queue is clear" description="Affected questions will be queued automatically when a new model version is published." />
 				{:else}
 					<ul class="divide-y divide-slate-100 text-xs">
-						{#each data.workbench.recheckQueue as item (item.questionId + item.triggerProposalId)}
+						{#each data.workbench.recheckQueue as item (item.id)}
 							<li class="flex items-center justify-between py-2.5">
-								<span class="font-mono font-semibold text-slate-900">{item.questionId}</span>
-								<Badge variant="warning">{item.reason.replaceAll('_', ' ')} (v{item.modelVersion})</Badge>
+								<span class="font-mono font-semibold text-slate-900">{item.questionLabel}</span>
+								<Badge variant="warning">{item.recheckReason.replaceAll('_', ' ')} · {item.status}</Badge>
 							</li>
 						{/each}
 					</ul>
@@ -548,15 +633,43 @@
 
 	<!-- TAB 6: FOUNDATION, MAZE & PUBLICATION -->
 	{#if activeTab === 'stages'}
-		<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-			<p class="font-semibold">Admin Chapter-to-Stage Mapping Contract Pending</p>
-			<p class="mt-1">
-				Per <code>CHAPTER_LEARNING_FLOW.md</code>, Admin has not yet published the canonical table mapping a chapter to its Foundation vs. Maze assessment or unlock eligibility rules. Stages are <strong>not</strong> inferred from assessment titles or difficulty. Below are your authorized assessments with Student-contract readiness validation.
-			</p>
-		</div>
+		<Card
+			title="Canonical Foundation → Maze Stage Configurations ({data.workbench.chapterStageConfigs.length})"
+			subtitle="Loaded directly from Admin's canonical chapter_assessment_configs table (never inferred by title or difficulty)."
+		>
+			{#if data.workbench.chapterStageConfigs.length === 0}
+				<EmptyState
+					title="No Foundation / Maze stage configuration linked to this chapter yet"
+					description="Configure chapter_assessment_configs to bind a Foundation assessment version and Maze assessment version to this chapter."
+				/>
+			{:else}
+				<div class="space-y-3">
+					{#each data.workbench.chapterStageConfigs as cfg (cfg.id)}
+						<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<p class="font-semibold text-slate-900">
+									Foundation: <a href="/assessments/{cfg.foundationAssessmentId}" class="text-[#4F46E5] hover:underline">{cfg.foundationTitle}</a> (v{cfg.foundationAssessmentVersion})
+									→ Maze: <a href="/assessments/{cfg.mazeAssessmentId}" class="text-[#4F46E5] hover:underline">{cfg.mazeTitle}</a> (v{cfg.mazeAssessmentVersion})
+								</p>
+								<Badge variant={cfg.publicationStatus === 'published' ? 'success' : 'warning'}>
+									{cfg.publicationStatus} (v{cfg.version})
+								</Badge>
+							</div>
+							<p class="mt-2 font-mono text-[11px] text-slate-600">
+								Pass Threshold: {cfg.passThresholdPct ?? 'Assessment Default'}% ·
+								Max Attempts: {cfg.maxFoundationAttempts ?? 'Unlimited'} ·
+								Cooldown: {cfg.retryCooldownMinutes} min ·
+								Feedback: {cfg.feedbackReleasePolicy.replaceAll('_', ' ')} ·
+								Change Policy: {cfg.foundationChangePolicy.replaceAll('_', ' ')}
+							</p>
+						</div>
+					{/each}
+				</div>
+			{/if}
+		</Card>
 
 		<Card
-			title="Chapter Assessments &amp; Student Readiness"
+			title="Classroom Assessments &amp; Student Readiness"
 			subtitle="Active Student assessment payloads never expose answer keys or worked solutions."
 		>
 			{#if data.assessmentReadiness.length === 0}

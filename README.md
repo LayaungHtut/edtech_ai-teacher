@@ -43,11 +43,9 @@ This repository (`D:\Education_AI\edtech_ai_teacher`) is an **independent Svelte
 
 ## Current Status
 
-> **Blocked on Canonical Platform Contracts (Phase 2 Prerequisite)**
->
-> Inspection of `D:\Education_AI\edtech_ai_admin` confirmed that the Admin repository currently contains only the default `sv create` starter template (`task` table only) and does not yet publish the canonical database schema, authentication contract, learning-engine rules, spaced-repetition rules, or notification contracts.
->
-> Per platform governance, this application has documented all required dependencies in [DATABASE_INTEGRATION.md](./DATABASE_INTEGRATION.md) and **stopped short of inventing a competing database schema**.
+`edtech_ai_teacher` is wired 1:1 to the canonical Neon PostgreSQL schema published by `edtech_ai_admin` (`identity`, `academic`, `classroom`, `content`, `assessment`, `learning`, `platform`, and `reasoning` domains, including `chapter_assessment_configs`, `source_documents`, `source_locators`, `assessment_question_revisions`, and the durable Reasoning Classification Workbench tables).
+
+> **Migration Policy**: Do **not** run `npm run db:push` or `npm run db:migrate` against the shared production Neon database from this repository. Schema ownership and production migrations belong exclusively to `edtech_ai_admin`.
 
 ## Commands
 

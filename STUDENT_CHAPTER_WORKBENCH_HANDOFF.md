@@ -39,16 +39,15 @@ This document records the integration contract between **Teacher (`D:\Education_
 
 ---
 
-## 3. Pending Admin Contracts (Unavailable Integrations — Explicitly Marked)
+## 3. Canonical Admin Contracts Now Wired (Neon PostgreSQL)
 
-As confirmed by reading `edtech_ai_admin/docs/DATABASE_SCHEMA.md` and `edtech_ai_student/CHAPTER_LEARNING_FLOW.md`:
+`edtech_ai_admin` has published the canonical schema for both the Chapter Foundation/Maze stage mapping and the Reasoning Classification Workbench, and `edtech_ai_teacher` is now wired 1:1 to these Neon PostgreSQL tables:
 
-1. **Chapter-to-Stage Assessment Mapping & Maze Eligibility Contract** *(Missing: `edtech_ai_admin/docs/TEACHER_REASONING_WORKBENCH_CONTRACT.md`)*:
-   - No canonical table or columns yet map a `chapter_id` to its `foundation` vs. `maze` assessment, link a `maze` assessment to its qualifying `foundation` assessment/version, or specify pass-mark ownership, retry policy, stale-version pass handling, and feedback-release rules.
-   - **Rule honored**: Neither Teacher nor Student infers Foundation/Maze stages from assessment titles, difficulty, or `practice_check`.
-2. **Canonical Reasoning Model & Classification Persistence Tables** *(Missing in `edtech_ai_admin`)*:
-   - No shared PostgreSQL tables yet exist for `reasoning_models`, `reasoning_model_versions`, `reasoning_nodes`, `classification_reports`, `model_change_proposals`, or `recheck_queue`.
-   - Teacher currently runs the Milestone 1 workbench (`v1.0.0`, Exercise 5.1 Q1) in a process-local Teacher workbench state (clearly badged *Pending Admin Reasoning Persistence Contract*) so Student does **not** yet read published reasoning model versions from PostgreSQL.
+1. **Chapter-to-Stage Assessment Mapping (`chapter_assessment_configs`, `assessment_question_revisions`)**:
+   - Explicitly links each `chapter_id` (and optional `classroom_id`) to `foundation_assessment_id` / `foundation_assessment_version`, `maze_assessment_id` / `maze_assessment_version`, `pass_threshold_pct`, `max_foundation_attempts`, `retry_cooldown_minutes`, `feedback_release_policy`, `foundation_change_policy`, and `publication_status`.
+   - Stages are **never** inferred from assessment titles or difficulty.
+2. **Durable Reasoning Model & Classification Persistence (`reasoning_models`, `reasoning_model_versions`, `reasoning_node_revisions`, `reasoning_node_relationships`, `question_classification_reports`, `classification_node_links`, `reasoning_model_proposals`, `classification_recheck_queue`, `source_documents`, `source_locators`)**:
+   - Teacher loads published models, persists immutable AI classification reports and `classification_node_links`, records human review decisions, submits global proposals as `pending` for Admin approval, and publishes classroom-scoped versions with stale-version conflict checks and `classification_recheck_queue` entries.
 
 ---
 

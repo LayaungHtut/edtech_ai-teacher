@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type {
 	ClassificationReport,
 	ModelChangeProposal,
@@ -607,57 +606,4 @@ export function reviewProposal(params: {
 		updatedReports,
 		recheckItems
 	};
-}
-
-// --- Process-local Milestone 1 Workbench Store (Explicitly marked pending Admin canonical persistence) ---
-
-export interface WorkbenchState {
-	modelHistory: ReasoningModelVersion[];
-	questions: ReviewedSourceQuestion[];
-	reports: ClassificationReport[];
-	proposals: ModelChangeProposal[];
-	recheckQueue: RecheckQueueItem[];
-}
-
-const workbenchByTeacher = new Map<string, WorkbenchState>();
-
-export function getWorkbenchState(teacherId: string): WorkbenchState {
-	let state = workbenchByTeacher.get(teacherId);
-	if (!state) {
-		const initialModel = createInitialReasoningModel();
-		state = {
-			modelHistory: [initialModel],
-			questions: VERIFIED_MILESTONE_QUESTIONS.map((q) => ({ ...q })),
-			reports: [],
-			proposals: [
-				{
-					id: randomUUID(),
-					baseModelVersion: initialModel.version,
-					targetScope: 'classroom_draft',
-					action: 'revise',
-					targetNodeId: 'COUNT-PRINCIPLE-MULTIPLICATION',
-					title: 'Clarify stage-count justification wording for Grade 12 Exercise 5.1',
-					rationale:
-						'Classroom fixture proposal to demonstrate diff inspection, teacher-scoped approval, version bump, and recheck queue without manufacturing a false gap on Q1.',
-					sourceLocator: VERIFIED_MILESTONE_QUESTIONS[0]!.sourceLocator,
-					diffSummary:
-						'Appends worked example note referencing Exercise 5.1 Q1 (6 × 4 × 3 = 72) to COUNT-PRINCIPLE-MULTIPLICATION without adding any unnecessary permutation/combination node.',
-					proposedNodePatch: {
-						changeReason:
-							'Added Exercise 5.1 Q1 classroom clarity note while preserving terminal multiplication path.'
-					},
-					status: 'pending_review',
-					createdBy: teacherId,
-					createdAt: new Date().toISOString(),
-					reviewedBy: null,
-					reviewerComment: '',
-					reviewedAt: null,
-					publishedModelVersion: null
-				}
-			],
-			recheckQueue: []
-		};
-		workbenchByTeacher.set(teacherId, state);
-	}
-	return state;
 }
